@@ -115,4 +115,15 @@ jobs:
           bash scripts/package_synapse_ios.sh \
             "$RUNNER_TEMP/synapse-ios-products/Minis.app" \
             "$RUNNER_TEMP/synapse-ios-package"
-          echo "Verified device package; this workflow does not upload or publish it." >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified unsigned iPhone package. This is a CI artifact, not a release." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the unsigned IPA and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: Synapse-iPhone-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/synapse-ios-package/Synapse-Minis-unsigned.ipa
+            ${{ runner.temp }}/synapse-ios-package/Synapse-Minis-unsigned.ipa.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
