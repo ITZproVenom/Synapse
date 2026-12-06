@@ -63,7 +63,12 @@ struct BridgedAssistantFooterV3: View {
                         RetryMarkerButton { showRetryLog = true }
                     }
                     TypingIndicator()
+                    Text("Preparing reply")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+                .accessibilityElement(children: .contain)
             }
 
             // Inline error
@@ -198,7 +203,7 @@ struct BridgedAssistantFooterV3: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.red)
                 SearchHighlightText(error, key: ChatSearchUnitKey(messageId: message.id, blockId: nil, field: .footerError))
-                    .font(.caption).foregroundStyle(.red).lineLimit(2)
+                    .font(.caption).foregroundStyle(ChatColors.primaryText).lineLimit(2)
             }
             .contentShape(Rectangle())
             .contextMenu {
@@ -227,7 +232,14 @@ struct BridgedAssistantFooterV3: View {
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color(uiColor: .systemRed).opacity(0.36), lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private var resumeBanner: some View {
@@ -243,9 +255,9 @@ struct BridgedAssistantFooterV3: View {
                         Image(systemName: "play.fill").font(.caption.weight(.semibold))
                         Text(AppLocalized("Resume")).font(.caption.weight(.semibold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ChatColors.primaryText)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.orange).clipShape(Capsule())
+                    .background(Color(uiColor: .systemOrange).opacity(0.20), in: Capsule())
                 }
             }
         }

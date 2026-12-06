@@ -481,6 +481,17 @@ class ISHTerminalViewModel: ObservableObject {
 
         logger.info("[StartShell] TOTAL: \(String(format: "%.1f", (CFAbsoluteTimeGetCurrent() - totalStart) * 1000))ms (sessionId=\(sessionId ?? "nil"))")
 
+        // Prefill is display-only until the person presses Enter. Reject
+        // terminal keystrokes and line separators, including in in-app links.
+        let prefill = initCommand.flatMap { command -> String? in
+            guard !command.isEmpty, command.utf8.count <= 2048,
+                  command.unicodeScalars.allSatisfy({ scalar in
+                      !CharacterSet.controlCharacters.contains(scalar)
+                          && scalar.value != 0x2028 && scalar.value != 0x2029
+                  }) else { return nil }
+            return command
+        }
+
         // If opened from a session, cd to the session's shared directory
         if sessionId != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -488,7 +499,7 @@ class ISHTerminalViewModel: ObservableObject {
                     self?.sendInput(data)
                 }
                 // Pre-fill init command (without newline) so the user can review before pressing Enter
-                if let cmd = initCommand, !cmd.isEmpty {
+                if let cmd = prefill {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                         if let data = cmd.data(using: .utf8) {
                             self?.sendInput(data)
@@ -496,7 +507,7 @@ class ISHTerminalViewModel: ObservableObject {
                     }
                 }
             }
-        } else if let cmd = initCommand, !cmd.isEmpty {
+        } else if let cmd = prefill {
             // Pre-fill init command (without newline) after shell starts
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 if let data = cmd.data(using: .utf8) {
