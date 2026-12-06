@@ -15,6 +15,44 @@ private let shareLog = AppLogger(category: "Share")
 private let draftLog = AppLogger(category: "DraftSession")
 
 extension ContentView {
+
+    @ViewBuilder
+    private func synapseRoot(useNavigationLinks: Bool) -> some View {
+        if showsConversationLibrary {
+            sessionList(useNavigationLinks: useNavigationLinks)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showsConversationLibrary = false
+                        } label: {
+                            Label("Workbench", systemImage: "chevron.backward")
+                        }
+                        .accessibilityIdentifier("synapse.library.back")
+                    }
+                }
+        } else {
+            SynapseWorkbench(
+                activities: Array(sessions.lazy
+                    .filter { !Self.isNewSessionId($0.id) }
+                    .prefix(4)
+                    .map {
+                        SynapseWorkbench.Activity(
+                            id: $0.id,
+                            title: workbenchLockStore.isVisuallyLocked($0.id) ? nil : ($0.title ?? "Conversation"),
+                            date: $0.updatedAt
+                        )
+                    }),
+                onStart: { openSession(Self.makeNewSessionId()) },
+                onOpen: { openSession($0) },
+                onArchive: { showsConversationLibrary = true },
+                onTerminal: { showTerminal = true },
+                onBrowser: { activeToolSheet = .browser },
+                onSettings: { activeToolSheet = .settings }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
     // MARK: - Split Layout (iPad / wide window)
 
     var splitLayout: some View {
@@ -30,7 +68,7 @@ extension ContentView {
         // in SwiftUI's transaction flush; an A/B test confirmed the font
         // injection is not its cause), so per-column injection is safe here.
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            sessionList(useNavigationLinks: false)
+            synapseRoot(useNavigationLinks: false)
                 .appFontScale()
         } detail: {
             detailView
@@ -42,7 +80,7 @@ extension ContentView {
 
     var stackLayout: some View {
         NavigationStack(path: $navigationPath) {
-            sessionList(useNavigationLinks: true)
+            synapseRoot(useNavigationLinks: true)
                 .navigationDestination(for: String.self) { id in
                     // `.id(id)` mirrors detailView (iPad): navigationDestination
                     // views are identified by stack depth, not path value, so
