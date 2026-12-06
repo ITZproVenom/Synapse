@@ -1,89 +1,133 @@
 //
 //  EmptyChatDirectoryTimeline.swift
-//  Minis - chat page (AIChatView)
-//
-//  Onboarding shown in an empty New Chat: the /var/minis directory layout.
-//
-//  Map of the AIChatView files: AIChatView/AIChatView.swift.
+//  Synapse chat
 //
 
-import AVFoundation
-import AVKit
-import Combine
-import GameController
-import PhotosUI
-import QuickLook
-import QuickLook
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
-import WebKit
 
-// MARK: - Empty Chat Directory Timeline
-
-/// Onboarding view rendered in the center of a New Chat (no messages yet).
-/// Shows the per-session vs cross-session directory layout under
-/// `/var/minis/` as a 2-column folder grid so the user understands what's
-/// available before typing.
-///
-/// Source-of-truth for the descriptions: AIChatViewModel.swift system-prompt
-/// directory listing (`Shared directory /var/minis/ ...`). Keep them aligned
-/// when either side changes.
+/// The welcome state belongs to a draft, never to a restored or locked chat.
+/// Keep directory lifetime descriptions in sync with the prompt and storage.
 struct EmptyChatDirectoryTimeline: View {
+    var showDirectoryDetails: Bool
+    var compactForKeyboard: Bool
     var onBrowse: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    private var accent: Color { Color(uiColor: .systemIndigo) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "lightbulb")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ChatColors.secondaryText)
-                Text("Workspace layout")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ChatColors.secondaryText)
-            }
-            Text("Each chat gets its own **workspace**, **attachments**, **offloads**, and **browser** folders — wiped when the session ends.")
-                .font(.system(size: 12))
-                .foregroundStyle(ChatColors.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("All chats share **shared**, **skills**, **memory**, and **mounts** — persistent across sessions.")
-                .font(.system(size: 12))
-                .foregroundStyle(ChatColors.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button(action: onBrowse) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("Browse Chat Files")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(ChatColors.primaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule().fill(ChatColors.secondaryBg)
-                    )
-                    .overlay(
-                        Capsule().stroke(ChatColors.toolBorder, lineWidth: 0.5)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 2)
+        ViewThatFits(in: .vertical) {
+            if !compactForKeyboard { fullWelcome }
+            compactWelcome
+            Color.clear.frame(height: 0).allowsHitTesting(false).accessibilityHidden(true)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 460, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(ChatColors.secondaryBg.opacity(0.6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(ChatColors.toolBorder, lineWidth: 0.5)
-        )
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 460)
+    }
+
+    private var fullWelcome: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                mark
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("SYNAPSE")
+                        .font(.caption.weight(.semibold))
+                        .tracking(2)
+                        .foregroundStyle(.secondary)
+                    Text("New conversation")
+                        .font(.title.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
+
+            Text("Start with a question, or attach a file to work with.")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if showDirectoryDetails {
+                VStack(alignment: .leading, spacing: 10) {
+                    directoryRow("For this chat", icon: "folder",
+                                 detail: Text("Workspace, attachments, offloads, and browser files belong to this chat and are cleared when the session ends."))
+                    directoryRow("Across chats", icon: "square.stack",
+                                 detail: Text("Shared files, skills, memory, and mounts persist across sessions."))
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+
+            Button(action: onBrowse) {
+                Label("Browse Chat Files", systemImage: "folder")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.primary)
+            .accessibilityHint(Text("Opens the files for this conversation"))
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemBackground))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(accent.opacity(colorScheme == .dark ? 0.15 : 0.06))
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color(uiColor: .separator).opacity(0.45), lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var compactWelcome: some View {
+        VStack(spacing: 4) {
+            Text("New conversation")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Button(action: onBrowse) {
+                Label("Browse Chat Files", systemImage: "folder")
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+            }
+            .foregroundStyle(Color.primary)
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private var mark: some View {
+        Image(systemName: "sparkles")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .frame(width: 48, height: 48)
+            .background(accent.opacity(colorScheme == .dark ? 0.36 : 0.14),
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private func directoryRow(_ title: LocalizedStringKey, icon: String, detail: Text) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                detail
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

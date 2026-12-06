@@ -115,8 +115,6 @@ struct SessionSplitRow: View {
     let isLastInFolder: Bool
     let menuActions: SessionMenuActionChannel
 
-    private static let highlightFill = Color(red: 183/255.0, green: 175/255.0, blue: 150/255.0).opacity(0.3)
-
     var body: some View {
         let _ = HomeListPerf.rowBuilt()
         SessionRow(
@@ -165,13 +163,13 @@ struct SessionSplitRow: View {
                             topTrailingRadius: 0,
                             style: .continuous
                         )
-                        .fill(Self.highlightFill)
+                        .fill(WorkspaceSidebarPalette.selection)
                         .padding(.horizontal, 6)
                         .padding(.bottom, isLastInFolder ? 4 : 0)
                     }
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(isHighlighted ? Self.highlightFill : Color.clear)
+                        .fill(isHighlighted ? WorkspaceSidebarPalette.selection : Color.clear)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                 }
@@ -199,6 +197,13 @@ struct SessionRowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .overlay(Color(.systemFill).opacity(configuration.isPressed ? 1 : 0).allowsHitTesting(false))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(WorkspaceSidebarPalette.press.opacity(configuration.isPressed ? 1 : 0))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }

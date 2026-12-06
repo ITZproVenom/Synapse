@@ -83,7 +83,7 @@ struct AboutView: View {
                                     .stroke(Color(UIColor.separator), lineWidth: 0.5)
                             )
                     }
-                    Text("Minis")
+                    Text("Synapse")
                         .font(.title2.bold())
                     Text("Version \(appVersion)")
                         .font(.subheadline)
@@ -100,7 +100,7 @@ struct AboutView: View {
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .textSelection(.enabled)
-                    Text("Minis is Your Fully Local, Fully Private On-Device Agent.")
+                    Text("An on-device AI workspace based on OpenMinis.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -111,7 +111,7 @@ struct AboutView: View {
 
             // MARK: - Links
             Section("Links") {
-                Link(destination: URL(string: "https://github.com/OpenMinis")!) {
+                Link(destination: URL(string: "https://github.com/ITZproVenom/Synapse")!) {
                     Label {
                         HStack {
                             Text("GitHub Repository")
@@ -128,7 +128,7 @@ struct AboutView: View {
                 Link(destination: URL(string: "https://github.com/OpenMinis/OpenMinis/issues")!) {
                     Label {
                         HStack {
-                            Text("Report an Issue")
+                            Text("OpenMinis upstream issues")
                                 .foregroundStyle(Color(UIColor.label))
                             Spacer()
                             Image(systemName: "arrow.up.right.square")

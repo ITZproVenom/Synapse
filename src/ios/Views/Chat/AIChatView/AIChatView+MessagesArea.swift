@@ -87,19 +87,19 @@ extension AIChatView {
                     .contentShape(Rectangle())
                     .onTapGesture { inputFocused = false }
             }
-            // Empty-chat onboarding tip: a single card explaining the
-            // per-session vs cross-session /var/minis/ layout. Only shown
-            // on a true draft (vm.sessionId == nil) — opening an existing
-            // session would otherwise flash the card during the brief
-            // window before its messages load. Returning users with any
-            // prior chat skip the tip even on a fresh draft (so it's a
-            // genuine first-launch hint).
+            // Show the landing surface only for a real draft. Drafts
+            // autofocus by default, so keep a compact version above the
+            // keyboard rather than flashing a welcome card and hiding it.
             if vm.sessionId == nil
                 && vm.messages.isEmpty
                 && !vm.isLoadingSession
-                && (totalSessionCount ?? Int.max) == 0 {
-                EmptyChatDirectoryTimeline(onBrowse: { showFileBrowser = true })
-                    .padding(.horizontal, 24)
+                && !voiceInputActive {
+                EmptyChatDirectoryTimeline(
+                    showDirectoryDetails: (totalSessionCount ?? Int.max) == 0,
+                    compactForKeyboard: inputFocused,
+                    onBrowse: { showFileBrowser = true }
+                )
+                .padding(.horizontal, 20)
             }
         }
         .overlay(alignment: .bottom) {

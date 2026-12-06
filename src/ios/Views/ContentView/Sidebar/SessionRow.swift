@@ -77,29 +77,23 @@ struct GroupGlyphShape: Shape {
     }
 }
 
-/// Group icon: the grouped-list glyph on the SAME circular translucent tint
-/// the session rows use, at the same 44pt slot — so a group icon and a
-/// session icon are the same species at the same size. The tint and glyph
-/// color borrow the newest member's category color (gray when empty), which
-/// is all that remains of the member-glyph composition: the shape is
-/// uniform, the color still says what the group holds.
+/// A folder uses one stable collection symbol and a distinct square tile.
 struct FolderComposedIcon: View {
     let glyphs: [FolderGlyph]
     var diameter: CGFloat = 44
 
     var body: some View {
-        let tint = glyphs.first?.color ?? .gray
+        let tint = glyphs.first?.color ?? .accentColor
         ZStack {
-            // 0.28 vs the session icons' 0.18: a deliberately stronger tint
-            // so a group circle reads as a different kind of thing at a
-            // glance, while keeping the same size and shape language.
-            Circle()
-                .fill(tint.opacity(0.28))
-            GroupGlyphShape()
-                .fill(tint, style: FillStyle(eoFill: true))
-                .frame(width: diameter * 0.56, height: diameter * 0.56)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(tint.opacity(0.17))
+            Image(systemName: "folder.fill")
+                .font(.system(size: diameter * 0.44, weight: .semibold))
+                .foregroundStyle(Color(UIColor.label), tint)
+                .symbolRenderingMode(.hierarchical)
         }
         .frame(width: diameter, height: diameter)
+        .accessibilityHidden(true)
     }
 }
 
@@ -159,6 +153,10 @@ struct SessionRow: View, Equatable {
     // the slider. The row's fonts use hardcoded `.system(size:)` which ignore
     // Dynamic Type, so we must explicitly multiply by the App Base scale.
     @ObservedObject private var fontSettings = FontSettings.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .subheadline) private var detailSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .caption) private var timestampSize: CGFloat = 12
 
     init(session: ChatSession,
          isHighlighted: Bool = false,
@@ -219,13 +217,34 @@ struct SessionRow: View, Equatable {
         return badgeStore.hasUnread(for: session.id)
     }
 
+    private var detailsLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+        }
+        return AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+    }
+
+    private var stateDescriptions: [String] {
+        var descriptions: [String] = []
+        if showsUnreadDot { descriptions.append(AppLocalized("Unread")) }
+        if isActive { descriptions.append(AppLocalized("Running")) }
+        if isSuspended { descriptions.append(AppLocalized("Waiting")) }
+        if visibleBadge == .paused { descriptions.append(AppLocalized("Paused")) }
+        return descriptions
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             // Provider icon with optional spinning/suspended ring
             providerIcon
                 .frame(width: 44, height: 44)
-                .background(iconBackgroundColor.opacity(isHighlighted ? 0.35 : 0.18))
-                .clipShape(Circle())
+                .background {
+                    Circle()
+                        .fill(WorkspaceSidebarPalette.avatar)
+                        .overlay {
+                            Circle().fill(iconBackgroundColor.opacity(isHighlighted ? 0.26 : 0.12))
+                        }
+                }
                 .overlay {
                     if isSuspended {
                         SuspendedRing(color: .yellow)
@@ -266,75 +285,88 @@ struct SessionRow: View, Equatable {
                             .offset(x: -1, y: 1)
                     }
                 }
+                .accessibilityHidden(true)
 
-            // Title + subtitle. For locked sessions both lines are blurred
-            // so neither the conversation topic nor the last message reads
-            // as plain text in the list. The avatar and trailing lock-icon
-            // overlay sit outside this VStack so they stay crisp.
-            VStack(alignment: .leading, spacing: 4) {
-                highlightedText(
-                    session.title ?? "New Chat",
-                    font: .system(size: fontSettings.scaledApp(16), weight: .semibold),
-                    color: Color(UIColor.label)
-                )
-                .lineLimit(1)
-
-                if let snippet = matchSnippet, !snippet.isEmpty {
-                    // During active search, prefer the body-match snippet over
-                    // the generic lastMessage preview so the user can see WHY
-                    // this session matched. Mirrors Android SessionListScreen
-                    // 545d585. The snippet itself is also highlighted so the
-                    // keyword stands out inside the ~100-char window.
+            detailsLayout {
+                // Title + subtitle. For locked sessions both lines are blurred
+                // so neither the conversation topic nor the last message reads
+                // as plain text in the list. The avatar and trailing lock-icon
+                // overlay sit outside this VStack so they stay crisp.
+                VStack(alignment: .leading, spacing: 4) {
                     highlightedText(
-                        snippet,
-                        font: .system(size: fontSettings.scaledApp(14)),
-                        color: Color(UIColor.secondaryLabel)
+                        session.title ?? "New Chat",
+                        font: .system(size: fontSettings.scaledApp(titleSize), weight: .semibold),
+                        color: Color(UIColor.label)
                     )
-                    .lineLimit(2)
-                } else {
-                    highlightedText(
-                        session.lastMessage ?? "No messages yet",
-                        font: .system(size: fontSettings.scaledApp(14)),
-                        color: Color(UIColor.secondaryLabel)
-                    )
-                    .lineLimit(1)
-                }
-            }
-            // Blur the locked content. Compared to the earlier hard
-            // `.clipped()` rectangle, the rounded-rectangle clip + a
-            // gentler radius + a soft horizontal fade at the trailing
-            // edge let the obfuscated text dissolve into the row
-            // background instead of presenting a crisp blurred block.
-            //
-            // [T-ios16-title-color] The modifier chain (blur+clipShape+mask)
-            // is only applied while the session is actually locked. iOS 16's
-            // SwiftUI renderer drains color saturation through a stack of
-            // even-no-op effect modifiers (mask{Rectangle()} included), which
-            // showed up as the session title rendering pale grey on iOS 16
-            // while iOS 17+ kept it crisp black. Gating the whole effect
-            // chain on the lock flag is the cheapest universal fix.
-            .modifier(LockedRowEffect(isLocked: isVisuallyLocked))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
 
-            Spacer(minLength: 1)
-
-            VStack(alignment: .trailing, spacing: 4) {
-                // Date
-                Text(relativeDate(session.updatedAt))
-                    .font(.system(size: fontSettings.scaledApp(13)))
-                    .foregroundStyle(Color(UIColor.tertiaryLabel))
-                if isVisuallyLocked {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
-                } else if session.isPinned {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
+                    if let snippet = matchSnippet, !snippet.isEmpty {
+                        // During active search, prefer the body-match snippet over
+                        // the generic lastMessage preview so the user can see WHY
+                        // this session matched. Mirrors Android SessionListScreen
+                        // 545d585. The snippet itself is also highlighted so the
+                        // keyword stands out inside the ~100-char window.
+                        highlightedText(
+                            snippet,
+                            font: .system(size: fontSettings.scaledApp(detailSize)),
+                            color: Color(UIColor.secondaryLabel)
+                        )
+                        .lineLimit(2)
+                    } else {
+                        highlightedText(
+                            session.lastMessage ?? "No messages yet",
+                            font: .system(size: fontSettings.scaledApp(detailSize)),
+                            color: Color(UIColor.secondaryLabel)
+                        )
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    }
                 }
+                // Blur the locked content. Compared to the earlier hard
+                // `.clipped()` rectangle, the rounded-rectangle clip + a
+                // gentler radius + a soft horizontal fade at the trailing
+                // edge let the obfuscated text dissolve into the row
+                // background instead of presenting a crisp blurred block.
+                //
+                // [T-ios16-title-color] The modifier chain (blur+clipShape+mask)
+                // is only applied while the session is actually locked. iOS 16's
+                // SwiftUI renderer drains color saturation through a stack of
+                // even-no-op effect modifiers (mask{Rectangle()} included), which
+                // showed up as the session title rendering pale grey on iOS 16
+                // while iOS 17+ kept it crisp black. Gating the whole effect
+                // chain on the lock flag is the cheapest universal fix.
+                .modifier(LockedRowEffect(isLocked: isVisuallyLocked))
+                .accessibilityHidden(isVisuallyLocked)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+
+                VStack(alignment: .trailing, spacing: 4) {
+                    // Date
+                    Text(relativeDate(session.updatedAt))
+                        .font(.system(size: fontSettings.scaledApp(timestampSize), weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color(UIColor.secondaryLabel))
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(WorkspaceSidebarPalette.avatar, in: Capsule())
+                    if isVisuallyLocked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .accessibilityLabel(Text("Locked Chat"))
+                    } else if session.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(UIColor.secondaryLabel))
+                            .accessibilityLabel(Text("Pinned"))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(Text(verbatim: stateDescriptions.joined(separator: ", ")))
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
         .contentShape(Rectangle())
         #if DEBUG
         // TEMPORARY height probe — confirms List self-sizing jitter source.
@@ -515,6 +547,7 @@ struct FolderSummaryLine: View {
                     .trimmingCharacters(in: .whitespaces))
                 Text(verbatim: title)
                     .modifier(LockedRowEffect(isLocked: true))
+                    .accessibilityHidden(true)
             }
         } else {
             Text("\(count) chats · \(title)")
@@ -552,12 +585,15 @@ struct RemoteSessionRow: View {
     let session: ChatSession
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             // Category icon with iCloud badge
             providerIcon
                 .frame(width: 44, height: 44)
-                .background(iconColor.opacity(0.18))
-                .clipShape(Circle())
+                .background {
+                    Circle()
+                        .fill(WorkspaceSidebarPalette.avatar)
+                        .overlay { Circle().fill(iconColor.opacity(0.12)) }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "icloud.fill")
                         .font(.system(size: 7, weight: .bold))
