@@ -42,7 +42,7 @@ extension ContentView {
 
     var stackLayout: some View {
         NavigationStack(path: $navigationPath) {
-            sessionList(useNavigationLinks: true)
+            synapseCompactRoot
                 .navigationDestination(for: String.self) { id in
                     // `.id(id)` mirrors detailView (iPad): navigationDestination
                     // views are identified by stack depth, not path value, so
@@ -121,6 +121,199 @@ extension ContentView {
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+enum SynapseArea: String, CaseIterable {
+    case home, sessions, tools
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .home: "Home"
+        case .sessions: "Sessions"
+        case .tools: "Tools"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .home: "square.grid.2x2"
+        case .sessions: "bubble.left.and.bubble.right"
+        case .tools: "wrench.and.screwdriver"
+        }
+    }
+}
+
+private extension ContentView {
+    @ViewBuilder
+    var synapseCompactRoot: some View {
+        Group {
+            switch synapseArea {
+            case .home:
+                synapseHome
+                    .toolbar(.hidden, for: .navigationBar)
+            case .sessions:
+                sessionList(useNavigationLinks: true)
+                    .toolbar(.visible, for: .navigationBar)
+            case .tools:
+                synapseTools
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            synapseDock
+        }
+    }
+
+    var synapseHome: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Synapse", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.headline)
+                        .foregroundStyle(.indigo)
+                    Text("Your workspace")
+                        .font(.largeTitle.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Start a task, pick up a conversation, or open your tools.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                }
+                Button {
+                    handleNewChatRequest()
+                } label: {
+                    Label("New conversation", systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.indigo)
+                .accessibilityIdentifier("synapse.home.newConversation")
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Go right to it")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    synapseTile("Conversations", detail: "Find and organize your sessions",
+                                symbol: "bubble.left.and.bubble.right") { synapseArea = .sessions }
+                    synapseTile("Alpine Terminal", detail: "Open the local Linux shell",
+                                symbol: "terminal") { showTerminal = true }
+                    synapseTile("Settings", detail: "Models, permissions, and appearance",
+                                symbol: "slider.horizontal.3") { activeToolSheet = .settings }
+                }
+            }
+            .frame(maxWidth: 600, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .accessibilityIdentifier("synapse.home")
+    }
+
+    var synapseTools: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Tools")
+                    .font(.largeTitle.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Open the tools directly without starting a conversation.")
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 8)
+                synapseTile("Alpine Terminal", detail: "Run commands in the local Linux shell",
+                            symbol: "terminal") { showTerminal = true }
+                synapseTile("Linux files", detail: "Manage the local environment",
+                            symbol: "folder") { activeToolSheet = .rootfsManagement }
+                synapseTile("Browser", detail: "Open your tabs",
+                            symbol: "globe") { activeToolSheet = .browser }
+                synapseTile("Browser settings", detail: "Manage browser data and tabs",
+                            symbol: "slider.horizontal.3") { activeToolSheet = .browserManagement }
+                synapseTile("Alarms", detail: "Review the alarms in Synapse",
+                            symbol: "alarm") { showAlarmList = true }
+                synapseTile("Settings", detail: "Open tools, models, and connection settings",
+                            symbol: "gearshape") { activeToolSheet = .settings }
+            }
+            .frame(maxWidth: 600, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .accessibilityIdentifier("synapse.tools")
+    }
+
+    func synapseTile(_ title: LocalizedStringKey, detail: LocalizedStringKey,
+                     symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                    .frame(width: 40, height: 40)
+                    .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .foregroundStyle(.tertiary)
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 15))
+            .contentShape(RoundedRectangle(cornerRadius: 15))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    var synapseDock: some View {
+        if #available(iOS 26, *), !synapseReduceTransparency {
+            synapseDockContent
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 3)
+        } else {
+            synapseDockContent
+                .background(Color(uiColor: .systemBackground))
+        }
+    }
+
+    var synapseDockContent: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 4) {
+                ForEach(SynapseArea.allCases, id: \.self) { area in
+                    Button {
+                        synapseArea = area
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: area.icon)
+                                .font(.system(size: 19, weight: .semibold))
+                                .accessibilityHidden(true)
+                            Text(area.title).font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .foregroundStyle(synapseArea == area ? Color.indigo : Color.secondary)
+                        .background(synapseArea == area ? Color.indigo.opacity(0.12) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 11))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(synapseArea == area ? .isSelected : [])
+                    .accessibilityIdentifier("synapse.area." + area.rawValue)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
         }
     }
 }

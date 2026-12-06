@@ -457,6 +457,8 @@ struct ContentView: View {
     @State var isWideLayout = false
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
+    @State var synapseArea: SynapseArea = .home
+    @Environment(\.accessibilityReduceTransparency) var synapseReduceTransparency
     /// Tracks the session ID currently visible on the compact navigation stack.
     @State var currentStackSessionId: String?
     /// [T-ios-stacknav-transition-attributegraph-race] Compact-layout analogue
