@@ -1,0 +1,116 @@
+name: Synapse iPhone build
+on:
+  push:
+    branches: [ci/synapse-device-redesign]
+    paths:
+      - '.github/workflows/ios-device-build.yml'
+      - '.gitmodules'
+      - 'deps/**'
+      - 'scripts/**'
+      - 'src/ios/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: synapse-ios-device-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  device:
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select Xcode and check ARM64 toolchain
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          for xcode in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app; do
+            if test -x "$xcode/Contents/Developer/usr/bin/xcodebuild"; then
+              export DEVELOPER_DIR="$xcode/Contents/Developer"
+              break
+            fi
+          done
+          : "${DEVELOPER_DIR:?Could not locate Xcode 26.2 or 26.3}"
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: deps/rclone-mobile/go.mod
+          cache: false
+
+      - name: Install native build tools
+        run: |
+          set -euo pipefail
+          brew install ninja llvm libarchive pkg-config meson
+          llvm_bin="$(brew --prefix llvm)/bin"
+          archive_prefix="$(brew --prefix libarchive)"
+          printf '%s\n' "$llvm_bin" >> "$GITHUB_PATH"
+          printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig\n' "$archive_prefix" >> "$GITHUB_ENV"
+          go version
+          meson --version
+          ninja --version
+          python3 --version
+
+      - name: Prepare and verify the Metal compiler
+        run: |
+          set -euo pipefail
+          if ! xcrun -sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun -sdk iphoneos metal --version
+
+      - name: Prepare blank provider customization
+        run: |
+          set -euo pipefail
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+          test -z "${ANTHROPIC_OAUTH_IDENTIFIER_PROMPT:-}"
+          git submodule status --recursive
+
+      - name: Build LAME and FFmpeg
+        run: |
+          set -euo pipefail
+          bash deps/build_lame.sh
+          bash deps/build_ffmpeg.sh
+
+      - name: Build iSH and prepare the local Alpine rootfs
+        run: |
+          set -euo pipefail
+          bash deps/build_ish.sh
+          bash deps/prepare_alpine_rootfs.sh
+          test -s deps/resources/alpine-rootfs.zip
+
+      - name: Build rclone
+        run: bash deps/build_rclone_ios.sh
+
+      - name: Build the unsigned device app
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/synapse-ios-products"
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/synapse-ios-derived" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/synapse-ios-products" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+
+      - name: Verify and package the unsigned IPA locally
+        run: |
+          set -euo pipefail
+          bash scripts/package_synapse_ios.sh \
+            "$RUNNER_TEMP/synapse-ios-products/Minis.app" \
+            "$RUNNER_TEMP/synapse-ios-package"
+          echo "Verified device package; this workflow does not upload or publish it." >> "$GITHUB_STEP_SUMMARY"
