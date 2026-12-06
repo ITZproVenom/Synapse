@@ -1,0 +1,66 @@
+name: Publish Synapse Clear Glass preview
+on:
+  push:
+    branches: [ci/synapse-clear-glass]
+    paths: ['.github/workflows/publish-clear-glass-preview.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: synapse-clear-glass-preview-47710292410
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'ITZproVenom/Synapse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: '47710292410'
+      BUILD_HEAD: b83ab80e33201c87c941981febfa7027040be322
+      PREVIEW_TAG: clear-glass-preview-7
+    steps:
+      - name: Confirm the exact build completed successfully
+        run: |
+          set -euo pipefail
+          for ((i=0; i<145; i++)); do
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN")
+            jq -e --arg sha "$BUILD_HEAD"               '.head_sha == $sha and .head_branch == "ci/synapse-clear-glass" and .event == "push" and .run_attempt == 1' <<<"$info" >/dev/null
+            if jq -e '.status == "completed"' <<<"$info" >/dev/null; then
+              jq -e '.conclusion == "success"' <<<"$info" >/dev/null
+              exit 0
+            fi
+            sleep 30
+          done
+          echo 'Timed out waiting for the iPhone build.' >&2
+          exit 1
+
+      - name: Verify the IPA and publish the prerelease
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/synapse-preview"
+          mkdir -p "$package"
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY"             --name "Synapse-iPhone-unsigned-$BUILD_RUN-1" --dir "$package"
+          cd "$package"
+          ipa=Synapse-Minis-unsigned.ipa
+          checksum="$ipa.sha256"
+          test -s "$ipa"
+          test -s "$checksum"
+          expected=$(awk 'NR == 1 {print $1}' "$checksum")
+          [[ $expected =~ ^[0-9a-f]{64}$ ]]
+          actual=$(sha256sum "$ipa" | cut -d ' ' -f1)
+          test "$expected" = "$actual"
+          unzip -tq "$ipa"
+          cat > "$RUNNER_TEMP/synapse-preview-notes.md" <<'EOF'
+          **Unsigned iPhone preview, not a stable release.** Requires signing with compatible provisioning before installation. The preview still uses upstream app identifiers, so it is not a verified side-by-side install with OpenMinis. App Group and iCloud features may require additional provisioning. The UI has not been visually verified on a physical iPhone.
+
+          Includes the new Synapse iPhone workspace, Clear Glass styling, redesigned chat and browser controls, and the inherited iSH/Alpine runtime.
+
+          [Exact build](https://github.com/ITZproVenom/Synapse/actions/runs/47710292410) · [Corresponding source](https://github.com/ITZproVenom/Synapse/tree/b83ab80e33201c87c941981febfa7027040be322) · [License](https://github.com/ITZproVenom/Synapse/blob/b83ab80e33201c87c941981febfa7027040be322/LICENSE)
+          EOF
+          gh release create "$PREVIEW_TAG" "$ipa" "$checksum" -R "$GITHUB_REPOSITORY"             --target "$BUILD_HEAD" --title "Synapse Clear Glass Preview"             --notes-file "$RUNNER_TEMP/synapse-preview-notes.md"             --draft --prerelease --latest=false
+          gh release view "$PREVIEW_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets             --jq 'if .isDraft and .isPrerelease and (([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort) == ["Synapse-Minis-unsigned.ipa","Synapse-Minis-unsigned.ipa.sha256"]) then "verified" else "incomplete" end' | grep -x verified
+          gh release edit "$PREVIEW_TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
