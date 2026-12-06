@@ -8,6 +8,8 @@ struct BrowserSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var addressText: String = ""
     @State private var showHistory = false
+    @State private var showTabGallery = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isFullscreen = false
     @FocusState private var addressFocused: Bool
 
@@ -16,190 +18,23 @@ struct BrowserSheetView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !isFullscreen {
-                    // Tab bar
-                    tabBar
-                        .allowsHitTesting(!isAgentBusy)
-
-                    // URL bar
-                    HStack(spacing: 8) {
-                        BrowserAddressBarIcon(isLoading: manager?.isLoading ?? false)
-
-                        TextField("Search or enter URL", text: $addressText)
-                            .font(.system(size: 13, design: .monospaced))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .submitLabel(.go)
-                            .focused($addressFocused)
-                            .disabled(isAgentBusy)
-                            .onSubmit {
-                                let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !trimmed.isEmpty else { return }
-                                pool.touchActivity()
-                                manager?.loadURL(trimmed)
-                            }
-
-                        if manager?.isLoading ?? false {
-                            Button { manager?.webView.stopLoading() } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .transition(.identity)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
-                }
-
-                // Live webview + agent overlay
-                ZStack {
-                    if let manager {
-                        BrowserWebView(manager: manager)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .id(pool.selectedTabId)
-                        // [T-ios-webview-error-ui] Safari-style error overlay for
-                        // agent/manual navigation failures (blank page otherwise).
-                        BrowserLoadErrorOverlay(manager: manager)
-                    } else {
-                        Color(UIColor.systemBackground)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-
-                    if isAgentBusy {
-                        AgentBrowsingOverlay(onTakeover: onTakeover)
-                            .transition(.opacity)
-                    }
-
-                    // Fullscreen exit button
-                    if isFullscreen {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.25)) { isFullscreen = false }
-                                } label: {
-                                    Image(systemName: "arrow.down.right.and.arrow.up.left")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(.white)
-                                        .padding(8)
-                                        .background(Circle().fill(Color.black.opacity(0.5)))
-                                }
-                                .padding(.trailing, 12)
-                                .padding(.top, 8)
-                            }
-                            Spacer()
-                        }
-                    }
-                }
-                .animation(.easeInOut(duration: 0.3), value: isAgentBusy)
-
-                // Download progress banner — visible in both normal and
-                // fullscreen modes so an in-flight download is never silent.
-                if let manager {
-                    BrowserDownloadBanner(manager: manager)
-                }
-
-                if !isFullscreen {
-                    // Separator
-                    Divider()
-
-                    // Bottom navigation toolbar
-                    HStack(spacing: 0) {
-                        Button { pool.touchActivity(); manager?.goBack() } label: {
-                            Image(systemName: "chevron.left")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .disabled(isAgentBusy || !(manager?.canGoBack ?? false))
-
-                        Button { pool.touchActivity(); manager?.goForward() } label: {
-                            Image(systemName: "chevron.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .disabled(isAgentBusy || !(manager?.canGoForward ?? false))
-
-                        if manager?.isLoading ?? false {
-                            Button { pool.touchActivity(); manager?.stopLoading() } label: {
-                                Image(systemName: "xmark")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .disabled(isAgentBusy)
-                            .transition(.identity)
-                        } else {
-                            Button { pool.touchActivity(); manager?.reload() } label: {
-                                Image(systemName: "arrow.clockwise")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .transition(.identity)
-                            .disabled(isAgentBusy)
-                        }
-
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.25)) { isFullscreen = true }
-                        } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .disabled(isAgentBusy)
-                    }
-                    .font(.system(size: 18))
-                    .padding(.vertical, 10)
-                    .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
-                }
+                if !isFullscreen { browserHeader }
+                pageStage
+                if let manager { BrowserDownloadBanner(manager: manager) }
+                if !isFullscreen { browserConsole }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Color(uiColor: .systemBackground))
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 5) {
-                        // The selected tab's own profile - what the page on
-                        // screen was loaded with - not the global default,
-                        // which only says what the NEXT tab will get.
-                        Image(systemName: UserAgentProfile.panelProfile(
-                            activeTab: pool.activeManager?.currentProfile,
-                            globalDefault: pool.userAgentProfile).icon)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Text(navigationTitle)
-                            .font(.headline)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .toolbar(isFullscreen ? .hidden : .visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 12) {
-                        Button {
-                            _ = pool.newTab()
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
-
-                        Button {
-                            showHistory = true
-                        } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .disabled(isAgentBusy)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button { addressFocused = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                    }
+                    Button("Done") { addressFocused = false }
                 }
             }
+            .sheet(isPresented: $showTabGallery) { tabGallery }
             .sheet(isPresented: $showHistory) {
                 BrowserHistoryView(historyStore: BrowserHistoryStore.shared) { url in
+                    guard !isAgentBusy else { return }
                     // Ensure a tab exists, then navigate
                     if pool.tabs.isEmpty {
                         pool.ensureTabForUI()
@@ -237,71 +72,165 @@ struct BrowserSheetView: View {
         }
     }
 
-    private var navigationTitle: String {
-        let title = manager?.pageTitle ?? ""
-        return title.isEmpty ? "Browser" : title
-    }
-
-    // MARK: - Tab Bar
-
-    private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(pool.tabs) { tab in
-                    tabButton(for: tab)
-                }
-
-                // Tab count badge
-                Text("\(pool.tabs.count)/\(BrowserTabPool.maxTabs)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .padding(.leading, 4)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        }
-        .background(Color(UIColor.tertiarySystemBackground))
-    }
-
-    private func tabButton(for tab: BrowserTabPool.Tab) -> some View {
-        let isSelected = tab.id == pool.selectedTabId
-        return Button {
-            pool.selectedTabId = tab.id
-        } label: {
-            HStack(spacing: 4) {
-                Text(tabLabel(for: tab))
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+    private var browserHeader: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("BROWSER")
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .tracking(2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(manager?.pageTitle.isEmpty == false ? manager?.pageTitle ?? "Browser" : "Browser")
+                    .font(.headline)
                     .lineLimit(1)
-                    .frame(maxWidth: 120)
-
-                if !isAgentBusy {
-                    Button {
-                        _ = pool.closeTab(id: tab.id)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.15) : Color(UIColor.systemGray5))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().stroke(isSelected ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1)
-            )
+            Spacer(minLength: 8)
+            browserButton("Close browser", glyph: "xmark") { dismiss() }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("synapse.browser.header")
+    }
+
+    private var pageStage: some View {
+        ZStack(alignment: .topTrailing) {
+            if let manager {
+                BrowserWebView(manager: manager)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(pool.selectedTabId)
+                BrowserLoadErrorOverlay(manager: manager)
+            } else {
+                Color(uiColor: .systemBackground)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if isAgentBusy {
+                AgentBrowsingOverlay(onTakeover: onTakeover)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if isFullscreen {
+                browserButton("Exit fullscreen", glyph: "arrow.down.right.and.arrow.up.left") {
+                    isFullscreen = false
+                }
+                .background(Color(uiColor: .systemBackground), in: Circle())
+                .padding(12)
+            }
+        }
+    }
+
+    private var browserConsole: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                BrowserAddressBarIcon(isLoading: manager?.isLoading ?? false)
+                    .accessibilityHidden(true)
+                TextField("Search or enter URL", text: $addressText)
+                    .font(.body)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .focused($addressFocused)
+                    .accessibilityIdentifier("synapse.browser.address")
+                    .onSubmit {
+                        guard !isAgentBusy else { return }
+                        let address = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !address.isEmpty else { return }
+                        pool.touchActivity()
+                        manager?.loadURL(address)
+                        addressFocused = false
+                    }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 0) {
+                browserButton("Go back", glyph: "chevron.left") { pool.touchActivity(); manager?.goBack() }
+                    .disabled(!(manager?.canGoBack ?? false))
+                browserButton("Go forward", glyph: "chevron.right") { pool.touchActivity(); manager?.goForward() }
+                    .disabled(!(manager?.canGoForward ?? false))
+                let loading = manager?.isLoading ?? false
+                browserButton(loading ? "Stop loading" : "Reload",
+                              glyph: loading ? "stop.fill" : "arrow.clockwise") {
+                    pool.touchActivity()
+                    if loading { manager?.stopLoading() } else { manager?.reload() }
+                }
+                Spacer(minLength: 0)
+                browserButton("Open tabs", glyph: "square.on.square") { showTabGallery = true }
+                    .accessibilityIdentifier("synapse.browser.tabs")
+                Menu {
+                    Button("History", systemImage: "clock") { showHistory = true }
+                    Button("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullscreen = true }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("More browser controls")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color(uiColor: .systemBackground))
+        .disabled(isAgentBusy)
+    }
+
+    private func browserButton(_ label: String, glyph: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if #available(iOS 26, *), !reduceTransparency {
+                Image(systemName: glyph)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.clear.interactive(), in: .circle)
+            } else {
+                Image(systemName: glyph)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
     }
 
-    private func tabLabel(for tab: BrowserTabPool.Tab) -> String {
-        let title = tab.manager.pageTitle
-        if !title.isEmpty { return String(title.prefix(20)) }
-        let url = tab.manager.currentURL
-        if !url.isEmpty { return String(url.prefix(20)) }
-        return "Tab \(tab.id)"
+    private var tabGallery: some View {
+        NavigationStack {
+            List {
+                ForEach(pool.tabs) { tab in
+                    HStack {
+                        Button {
+                            guard !isAgentBusy else { return }
+                            pool.selectedTabId = tab.id
+                            showTabGallery = false
+                        } label: {
+                            Label(
+                                tab.manager.pageTitle.isEmpty ? (tab.manager.currentURL.isEmpty ? "Untitled tab" : tab.manager.currentURL) : tab.manager.pageTitle,
+                                systemImage: pool.selectedTabId == tab.id ? "checkmark.circle.fill" : "globe"
+                            )
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            guard !isAgentBusy else { return }
+                            _ = pool.closeTab(id: tab.id)
+                        } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close tab")
+                    }
+                    .disabled(isAgentBusy)
+                }
+            }
+            .navigationTitle("Open tabs")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") { showTabGallery = false }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New tab", systemImage: "plus") {
+                        guard !isAgentBusy else { return }
+                        _ = pool.newTab()
+                        showTabGallery = false
+                    }
+                    .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
+                }
+            }
+        }
     }
 }
 
@@ -355,7 +284,7 @@ private struct AgentBrowsingOverlay: View {
                     .opacity(breathing ? 1.0 : 0.3)
                     .shadow(color: Color.accentColor.opacity(breathing ? 0.8 : 0), radius: breathing ? 8 : 0)
 
-                Text("Minis is browsing")
+                Text("Synapse is browsing")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
 
