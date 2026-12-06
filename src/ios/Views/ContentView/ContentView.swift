@@ -314,6 +314,8 @@ struct ContentView: View {
     @State var remoteDeviceSessions: [(device: SyncDevice, sessions: [ChatSession])] = []
     // showSettings consolidated into activeToolSheet (.settings)
     @State var showTerminal = false
+    @State var showsConversationLibrary = false
+    @ObservedObject var workbenchLockStore = SessionLockStore.shared
     @State var showAlarmList = false
     @State var hasAlarms = false
     @State var activeToolSheet: ToolSheet?
@@ -368,7 +370,7 @@ struct ContentView: View {
     @State var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     /// Launch screen preference: 0=Auto, 1=Last Session, 2=New Chat.
-    @AppStorage("launchScreen") private var launchScreen: Int = 0
+    @AppStorage("launchScreen") private var launchScreen: Int = 3
     /// FAB position preference: false = right (default), true = left.
     @AppStorage("fabOnLeft") var fabOnLeft = false
     /// Mirror of `SyncV2Bootstrap.isEnabled` so SwiftUI re-evaluates
