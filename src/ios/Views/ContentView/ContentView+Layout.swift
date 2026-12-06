@@ -18,30 +18,30 @@ extension ContentView {
 
     @ViewBuilder
     private func synapseRoot(useNavigationLinks: Bool) -> some View {
-        if showsConversationLibrary {
+        if showsConversationManager {
             sessionList(useNavigationLinks: useNavigationLinks)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
-                            showsConversationLibrary = false
+                            showsConversationManager = false
                         } label: {
-                            Label("Workbench", systemImage: "chevron.backward")
+                            Label("Library", systemImage: "chevron.backward")
                         }
-                        .accessibilityIdentifier("synapse.library.back")
+                        .accessibilityIdentifier("synapse.manager.back")
                     }
                 }
+
+        } else if showsConversationLibrary {
+            SynapseConversationLibrary(
+                activities: sessions.filter { !Self.isNewSessionId($0.id) }.map(workbenchActivity),
+                onBack: { showsConversationLibrary = false },
+                onOpen: { openSession($0) },
+                onManage: { showsConversationManager = true }
+            )
+            .toolbar(.hidden, for: .navigationBar)
         } else {
             SynapseWorkbench(
-                activities: Array(sessions.lazy
-                    .filter { !Self.isNewSessionId($0.id) }
-                    .prefix(4)
-                    .map {
-                        SynapseWorkbench.Activity(
-                            id: $0.id,
-                            title: workbenchLockStore.isVisuallyLocked($0.id) ? nil : ($0.title ?? "Conversation"),
-                            date: $0.updatedAt
-                        )
-                    }),
+                activities: Array(sessions.lazy.filter { !Self.isNewSessionId($0.id) }.prefix(4).map(workbenchActivity)),
                 onStart: { openSession(Self.makeNewSessionId()) },
                 onOpen: { openSession($0) },
                 onArchive: { showsConversationLibrary = true },
@@ -51,6 +51,14 @@ extension ContentView {
             )
             .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    private func workbenchActivity(_ session: ChatSession) -> SynapseWorkbench.Activity {
+        SynapseWorkbench.Activity(
+            id: session.id,
+            title: workbenchLockStore.isVisuallyLocked(session.id) ? nil : (session.title ?? "Conversation"),
+            date: session.updatedAt
+        )
     }
 
     // MARK: - Split Layout (iPad / wide window)
