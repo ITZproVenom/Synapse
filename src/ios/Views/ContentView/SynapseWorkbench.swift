@@ -212,3 +212,81 @@ private struct SynapseClearLens: ViewModifier {
         }
     }
 }
+
+struct SynapseConversationLibrary: View {
+    let activities: [SynapseWorkbench.Activity]
+    let onBack: () -> Void
+    let onOpen: (String) -> Void
+    let onManage: () -> Void
+    @State private var filter = ""
+
+    private var visible: [SynapseWorkbench.Activity] {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return activities }
+        return activities.filter { $0.title?.localizedStandardContains(query) == true }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 16) {
+                Button(action: onBack) {
+                    Label("Workbench", systemImage: "chevron.left")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("synapse.library.back")
+
+                Text("Conversation library")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField("Filter by title", text: $filter)
+                        .submitLabel(.search)
+                        .accessibilityIdentifier("synapse.library.filter")
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22)
+            Divider().padding(.top, 16)
+            List {
+                if visible.isEmpty {
+                    Text(filter.isEmpty ? "No conversations yet." : "No matching conversation titles.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(visible) { activity in
+                    Button {
+                        onOpen(activity.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(activity.title ?? "Locked conversation",
+                                  systemImage: activity.title == nil ? "lock" : "text.bubble")
+                                .font(.body.weight(.medium))
+                            if activity.title != nil {
+                                Text(activity.date, style: .relative)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                }
+                Button(action: onManage) {
+                    Label("Manage folders and synced conversations", systemImage: "folder")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("synapse.library.manage")
+            }
+            .listStyle(.plain)
+        }
+        .padding(.top, 8)
+        .background(Color(uiColor: .systemBackground))
+    }
+}
