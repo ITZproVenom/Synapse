@@ -746,3 +746,39 @@ final class MessageListV3UITests: XCTestCase {
         XCTAssertGreaterThan(cv.cells.count, 0)
     }
 }
+
+// MARK: - User-visible Synapse workspace journeys
+
+final class SynapseWorkspaceUITests: XCTestCase {
+    private func verifyWorkspace(appearance: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-launchScreen", "3", "-appearanceMode", appearance]
+        app.launch()
+
+        let home = app.buttons["synapse.area.home"]
+        XCTAssertTrue(home.waitForExistence(timeout: 25))
+        XCTAssertTrue(app.buttons["synapse.home.newConversation"].exists)
+        let homeCapture = XCTAttachment(screenshot: app.screenshot())
+        homeCapture.name = "Workspace appearance \(appearance)"
+        homeCapture.lifetime = .keepAlways
+        add(homeCapture)
+
+        let tools = app.buttons["synapse.area.tools"]
+        XCTAssertTrue(tools.exists)
+        tools.tap()
+        XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Alpine Terminal").firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["synapse.home.newConversation"].exists)
+
+        let sessions = app.buttons["synapse.area.sessions"]
+        XCTAssertTrue(sessions.exists)
+        sessions.tap()
+        XCTAssertFalse(app.buttons.containing(.staticText, identifier: "Alpine Terminal").firstMatch.exists)
+
+        home.tap()
+        XCTAssertTrue(app.buttons["synapse.home.newConversation"].waitForExistence(timeout: 5))
+    }
+
+    func testWorkspaceLight() { verifyWorkspace(appearance: "1") }
+    func testWorkspaceDark() { verifyWorkspace(appearance: "2") }
+}

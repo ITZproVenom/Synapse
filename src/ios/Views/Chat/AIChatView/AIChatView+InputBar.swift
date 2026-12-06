@@ -118,6 +118,14 @@ extension AIChatView {
                 inputFieldOrWaveform
 
                 inputBottomRow
+                    .overlay(alignment: .top) {
+                        Rectangle()
+                            .fill(Color(uiColor: .separator).opacity(0.30))
+                            .frame(height: 1)
+                            .offset(y: -3)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     // [T-ios-de-voice-toolbar] Measure the row so the
                     // read-aloud toggle can decide whether its label fits.
                     // `onGeometryChange`, NOT a GeometryReader background —

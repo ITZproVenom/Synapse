@@ -61,7 +61,7 @@ struct FloatingCircleButtonSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular.interactive(), in: .circle)
+                .glassEffect(.clear.interactive(), in: .circle)
                 .contentShape(Circle())
         } else {
             content
@@ -99,6 +99,19 @@ struct FloatingCircleButtonSurface: ViewModifier {
 /// fill and BOTH shadows byte-for-byte, including the dark-mode-only top shadow
 /// that lifts the bar off the message list.
 struct ComposerSurface: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static let emphasis = Color(uiColor: .systemIndigo)
+
+    private var outline: some View {
+        shape.strokeBorder(
+            Color(uiColor: .separator).opacity(contrast == .increased ? 0.90 : 0.42),
+            lineWidth: contrast == .increased ? 1.5 : 1
+        )
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 20, style: .continuous)
     }
@@ -106,12 +119,14 @@ struct ComposerSurface: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content
-                .glassEffect(.regular, in: shape)
+                .glassEffect(.clear, in: shape)
                 .clipShape(shape)
+                .overlay { outline }
         } else {
             content
                 .background(shape.fill(ChatColors.inputBg))
                 .clipShape(shape)
+                .overlay { outline }
                 .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
                 .shadow(color: Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0, alpha: 0.5) : UIColor(white: 0, alpha: 0) }), radius: 8, x: 0, y: -4)
         }

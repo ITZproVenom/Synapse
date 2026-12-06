@@ -14,6 +14,7 @@ struct ISHTerminalView: View {
     var initCommand: String? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var viewModel = ISHTerminalViewModel()
     @State private var showFileBrowser = false
     @State private var showRootfsManagement = false
@@ -71,6 +72,7 @@ struct ISHTerminalView: View {
             )
             .frame(width: 1, height: 1)
             .opacity(0)
+            .accessibilityHidden(true)
         }
         // Terminal fills the full screen — keyboard floats on top.
         // This prevents bounds changes from triggering terminal resize (SIGWINCH).
@@ -91,24 +93,43 @@ struct ISHTerminalView: View {
                     viewModel.sendInput(data)
                 }
             )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
+        // Keep the ANSI palette on its original black canvas in either
+        // appearance. Only the native navigation chrome follows the system.
         .background(Color.black)
-        .navigationTitle("Minis Shell")
+        .navigationTitle("Alpine Linux")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                terminalTitle
+            }
             if showCloseButton {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark")
+                        Label("Close", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
                     }
+                    .accessibilityIdentifier("terminal.close")
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     viewModel.clearScreen()
                 } label: {
-                    Image(systemName: "paintbrush")
+                    Label("Clear", systemImage: "eraser")
+                        .labelStyle(.iconOnly)
                 }
+                .accessibilityHint("Clears terminal output without closing the shell.")
+                .accessibilityIdentifier("terminal.clear")
             }
         }
         .onAppear {
@@ -184,6 +205,47 @@ struct ISHTerminalView: View {
             // is fine — the preview view doesn't actually use it.
             MinisLinkPreviewView(url: url, browserPool: nil)
         }
+    }
+
+    private var terminalTitle: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                Text("Alpine Linux")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 30, height: 30)
+                            .background(Color.accentColor.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 9))
+                            .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Alpine Linux")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Local shell")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .lineLimit(1)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    Text("Alpine Linux")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Alpine Linux")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -419,6 +481,17 @@ class ISHTerminalViewModel: ObservableObject {
 
         logger.info("[StartShell] TOTAL: \(String(format: "%.1f", (CFAbsoluteTimeGetCurrent() - totalStart) * 1000))ms (sessionId=\(sessionId ?? "nil"))")
 
+        // Prefill is display-only until the person presses Enter. Reject
+        // terminal keystrokes and line separators, including in in-app links.
+        let prefill = initCommand.flatMap { command -> String? in
+            guard !command.isEmpty, command.utf8.count <= 2048,
+                  command.unicodeScalars.allSatisfy({ scalar in
+                      !CharacterSet.controlCharacters.contains(scalar)
+                          && scalar.value != 0x2028 && scalar.value != 0x2029
+                  }) else { return nil }
+            return command
+        }
+
         // If opened from a session, cd to the session's shared directory
         if sessionId != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -426,7 +499,7 @@ class ISHTerminalViewModel: ObservableObject {
                     self?.sendInput(data)
                 }
                 // Pre-fill init command (without newline) so the user can review before pressing Enter
-                if let cmd = initCommand, !cmd.isEmpty {
+                if let cmd = prefill {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                         if let data = cmd.data(using: .utf8) {
                             self?.sendInput(data)
@@ -434,7 +507,7 @@ class ISHTerminalViewModel: ObservableObject {
                     }
                 }
             }
-        } else if let cmd = initCommand, !cmd.isEmpty {
+        } else if let cmd = prefill {
             // Pre-fill init command (without newline) after shell starts
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 if let data = cmd.data(using: .utf8) {

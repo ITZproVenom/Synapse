@@ -1,4 +1,12 @@
-# OpenMinis
+# Synapse
+
+Synapse is an independent iOS fork of [OpenMinis](https://github.com/OpenMinis/OpenMinis), which provides the local Alpine terminal and agent workspace. It is not affiliated with the upstream project. Upstream authors, notices, and the [GPLv3 license](LICENSE) are retained.
+
+Build the iPhone app using [the upstream build instructions](BUILDING.md). The upstream store and beta links below do not install this fork. Unsigned builds need compatible signing before installation; features that depend on Apple capabilities require a provisioning profile authorized for the fork’s identifiers.
+
+---
+
+## Upstream: OpenMinis
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20Android-lightgrey.svg)](#beta-programme)

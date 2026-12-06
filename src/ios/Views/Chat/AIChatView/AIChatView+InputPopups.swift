@@ -327,7 +327,7 @@ extension AIChatView {
         func body(content: Content) -> some View {
             if #available(iOS 26.0, *) {
                 content
-                    .glassEffect(.regular, in: shape)
+                    .glassEffect(.clear, in: shape)
                     .clipShape(shape)
             } else {
                 content

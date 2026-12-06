@@ -42,6 +42,7 @@ struct SettingsSheet: View {
     @Binding var showTerminal: Bool
     @AppStorage("appearanceMode") private var appearanceMode: Int = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var deepLink = DeepLinkCoordinator.shared
     @State private var navPath = NavigationPath()
     @State private var showFeedbackDialog = false
@@ -49,6 +50,23 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack(path: $navPath) {
             List {
+                Section {
+                    settingsHeader
+                        .listRowInsets(EdgeInsets(top: 7, leading: 0, bottom: 12, trailing: 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                Section("Quick access") {
+                    NavigationLink(value: SettingsDestination.providers) {
+                        quickAccess("Models", detail: "Connect a provider", symbol: "cpu", color: .indigo)
+                    }
+                    NavigationLink(value: SettingsDestination.permissions) {
+                        quickAccess("Permissions", detail: "Choose what tools can access", symbol: "hand.raised", color: .teal)
+                    }
+                    NavigationLink(value: SettingsDestination.skills) {
+                        quickAccess("Skills", detail: "Manage reusable instructions", symbol: "bookmark", color: .purple)
+                    }
+                }
                 Section {
                     NavigationLink {
                         ProviderInstancesView()
@@ -328,7 +346,7 @@ struct SettingsSheet: View {
                         AboutView()
                     } label: {
                         Label {
-                            Text("About Minis")
+                            Text("About Synapse")
                         } icon: {
                             Image(systemName: "info")
                                 .font(.system(size: 9))
@@ -339,7 +357,7 @@ struct SettingsSheet: View {
                     }
                     Link(destination: URL(string: "https://openminis.github.io/privacy-policy.html")!) {
                         Label {
-                            Text("Privacy Policy")
+                            Text("Upstream Privacy Policy")
                         } icon: {
                             Image(systemName: "hand.raised")
                                 .font(.system(size: 9))
@@ -366,10 +384,10 @@ struct SettingsSheet: View {
                         Button("Report a Bug (GitHub)") {
                             if let url = Self.makeBugReportURL() { UIApplication.shared.open(url) }
                         }
-                        Button("Feedback (Telegram)") {
+                        Button("OpenMinis Community (Telegram)") {
                             if let url = URL(string: "https://t.me/+2NzhOJuzRyI1YmM1") { UIApplication.shared.open(url) }
                         }
-                        Button("Feedback (Email)") {
+                        Button("Email OpenMinis") {
                             if let url = Self.makeFeedbackEmailURL() { UIApplication.shared.open(url) }
                         }
                         Button("Cancel", role: .cancel) {}
@@ -569,6 +587,53 @@ struct SettingsSheet: View {
         return components.url
     }
 
+    private var settingsHeader: some View {
+        let title = VStack(alignment: .leading, spacing: 6) {
+            Text("Configure your workspace")
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text("Manage the models, tools, and data that Synapse can use.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let mark = Image(systemName: "slider.horizontal.3")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.indigo)
+            .frame(width: 44, height: 44)
+            .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityHidden(true)
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) { mark; title }
+            } else {
+                HStack(alignment: .top, spacing: 14) { mark; title }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 8)
+    }
+
+    private func quickAccess(_ title: LocalizedStringKey, detail: LocalizedStringKey,
+                             symbol: String, color: Color) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(color)
+                .frame(width: 36, height: 36)
+                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+    }
+
     /// Build the GitHub Issue URL with a bilingual bug-report template
     /// pre-filled with platform / OS / app / device info. SwiftUI `Link`
     /// hands the URL to UIApplication.shared.open, which routes to Safari.
@@ -591,7 +656,7 @@ struct SettingsSheet: View {
         |-------|-------|
         | Platform | iOS |
         | OS Version | iOS \(iosVersion) |
-        | Minis Version | \(appVersion) (build \(build)) |
+        | Synapse Version | \(appVersion) (build \(build)) |
         | Device Model | \(device) |
 
         ## 🔁 Steps to Reproduce
@@ -614,7 +679,7 @@ struct SettingsSheet: View {
 
         """
 
-        var components = URLComponents(string: "https://github.com/OpenMinis/OpenMinis/issues/new")
+        var components = URLComponents(string: "https://github.com/ITZproVenom/Synapse/issues/new")
         components?.queryItems = [
             URLQueryItem(name: "template", value: "bug_report.md"),
             URLQueryItem(name: "title", value: "[Bug] "),

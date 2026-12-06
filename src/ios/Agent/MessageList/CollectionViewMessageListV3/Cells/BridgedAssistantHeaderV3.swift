@@ -38,28 +38,24 @@ struct BridgedAssistantHeaderV3: View {
     /// is threaded down the same way every other cell callback already is.
     var onOpenSoulSettings: (() -> Void)?
     var body: some View {
-        HStack(spacing: 6) {
-            // [T-soul-custom-icon] Honours a user-chosen emoji or image;
-            // falls back to the gradient sparkle when unset, so headers for
-            // users who never customized are pixel-identical to before.
-            // The icon is square by construction (SoulIconImage.encode
-            // crops), so an image cannot make this row taller than a glyph
-            // does. At 22pt it now exceeds the .body cap-height beside it,
-            // so it — not the text — sets the row height; the estimated
-            // height seed below was re-measured to match.
+        HStack(spacing: 8) {
+            // Keep the 22-point footprint shared with the height estimator.
             SoulIconView(
                 icon: soulMeta.icon,
                 size: 22,
                 sparkleGradient: LinearGradient(
-                    colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                             Color(red: 0.6, green: 0.6, blue: 0.55)],
+                    colors: [Color(uiColor: .systemTeal), Color(uiColor: .systemIndigo)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
-                cornerRadius: 5
+                cornerRadius: 6
             )
-            Text(soulMeta.name.isEmpty ? "Minis" : soulMeta.name)
-                .font(.body.weight(.semibold))
+            .background(Color(uiColor: .systemTeal).opacity(0.15),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityHidden(true)
+
+            Text(soulMeta.name.isEmpty ? "Synapse" : soulMeta.name)
+                .font(.headline)
                 .foregroundStyle(ChatColors.primaryText)
         }
         // [T-ios-assistant-header-open-soul] Hit area and tap, applied to the
@@ -87,6 +83,7 @@ struct BridgedAssistantHeaderV3: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(AppLocalized("Open Soul settings"))
+        .accessibilityValue(Text(soulMeta.name.isEmpty ? "Synapse" : soulMeta.name))
         .accessibilityHint(AppLocalized("Change the assistant's name, icon and personality"))
         .onReceive(NotificationCenter.default.publisher(for: .soulMdChanged)) { _ in
             soulMeta = SoulStore.cachedMetadata
@@ -94,6 +91,13 @@ struct BridgedAssistantHeaderV3: View {
         .padding(.top, 4)
         .padding(.bottom, 0)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) {
+            Rectangle().fill(Color(uiColor: .separator).opacity(0.35))
+                .frame(height: 1)
+                .offset(y: 3)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .frame(maxWidth: maxWidth > 0 ? maxWidth : .infinity, alignment: .leading)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)

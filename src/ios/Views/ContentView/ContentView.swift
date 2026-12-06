@@ -73,6 +73,7 @@ private let draftLog = AppLogger(category: "DraftSession")
 /// Sheets triggered from the toolbar menu, consolidated into a single `.sheet(item:)`.
 enum ToolSheet: String, Identifiable {
     case settings
+    case providers
     case rootfsManagement
     case browser
     case browserManagement
@@ -368,7 +369,7 @@ struct ContentView: View {
     @State var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     /// Launch screen preference: 0=Auto, 1=Last Session, 2=New Chat.
-    @AppStorage("launchScreen") private var launchScreen: Int = 0
+    @AppStorage("launchScreen") private var launchScreen: Int = 3
     /// FAB position preference: false = right (default), true = left.
     @AppStorage("fabOnLeft") var fabOnLeft = false
     /// Mirror of `SyncV2Bootstrap.isEnabled` so SwiftUI re-evaluates
@@ -457,6 +458,8 @@ struct ContentView: View {
     @State var isWideLayout = false
     /// Navigation path for stack (compact) layout.
     @State var navigationPath = NavigationPath()
+    @State var synapseArea: SynapseArea = .home
+    @Environment(\.accessibilityReduceTransparency) var synapseReduceTransparency
     /// Tracks the session ID currently visible on the compact navigation stack.
     @State var currentStackSessionId: String?
     /// [T-ios-stacknav-transition-attributegraph-race] Compact-layout analogue
@@ -792,6 +795,15 @@ struct ContentView: View {
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)
+            case .providers:
+                NavigationStack {
+                    ProviderInstancesView()
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Done") { activeToolSheet = nil }
+                            }
+                        }
+                }
             case .rootfsManagement:
                 NavigationStack {
                     RootfsManagementView()

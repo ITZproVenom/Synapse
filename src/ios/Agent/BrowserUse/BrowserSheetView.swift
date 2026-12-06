@@ -17,42 +17,7 @@ struct BrowserSheetView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if !isFullscreen {
-                    // Tab bar
-                    tabBar
-                        .allowsHitTesting(!isAgentBusy)
-
-                    // URL bar
-                    HStack(spacing: 8) {
-                        BrowserAddressBarIcon(isLoading: manager?.isLoading ?? false)
-
-                        TextField("Search or enter URL", text: $addressText)
-                            .font(.system(size: 13, design: .monospaced))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .submitLabel(.go)
-                            .focused($addressFocused)
-                            .disabled(isAgentBusy)
-                            .onSubmit {
-                                let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !trimmed.isEmpty else { return }
-                                pool.touchActivity()
-                                manager?.loadURL(trimmed)
-                            }
-
-                        if manager?.isLoading ?? false {
-                            Button { manager?.webView.stopLoading() } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .transition(.identity)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(UIColor.secondarySystemBackground))
-                    .allowsHitTesting(!isAgentBusy)
+                    browserTopChrome
                 }
 
                 // Live webview + agent overlay
@@ -154,19 +119,7 @@ struct BrowserSheetView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 5) {
-                        // The selected tab's own profile - what the page on
-                        // screen was loaded with - not the global default,
-                        // which only says what the NEXT tab will get.
-                        Image(systemName: UserAgentProfile.panelProfile(
-                            activeTab: pool.activeManager?.currentProfile,
-                            globalDefault: pool.userAgentProfile).icon)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Text(navigationTitle)
-                            .font(.headline)
-                            .lineLimit(1)
-                    }
+                    browserTitle
                 }
             }
             .toolbar(isFullscreen ? .hidden : .visible, for: .navigationBar)
@@ -176,14 +129,16 @@ struct BrowserSheetView: View {
                         Button {
                             _ = pool.newTab()
                         } label: {
-                            Image(systemName: "plus")
+                            Label("New Tab", systemImage: "plus")
+                                .labelStyle(.iconOnly)
                         }
                         .disabled(isAgentBusy || pool.tabs.count >= BrowserTabPool.maxTabs)
 
                         Button {
                             showHistory = true
                         } label: {
-                            Image(systemName: "clock.arrow.circlepath")
+                            Label("History", systemImage: "clock.arrow.circlepath")
+                                .labelStyle(.iconOnly)
                         }
                         .disabled(isAgentBusy)
                     }
@@ -237,63 +192,154 @@ struct BrowserSheetView: View {
         }
     }
 
-    private var navigationTitle: String {
-        let title = manager?.pageTitle ?? ""
-        return title.isEmpty ? "Browser" : title
+    private var browserTitle: some View {
+        HStack(spacing: 8) {
+            // Profile of the page being viewed, not the default for future tabs.
+            Image(systemName: UserAgentProfile.panelProfile(
+                activeTab: pool.activeManager?.currentProfile,
+                globalDefault: pool.userAgentProfile).icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+
+            let pageTitle = manager?.pageTitle ?? ""
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Browser")
+                    .font(.subheadline.weight(.semibold))
+                if !pageTitle.isEmpty {
+                    Text(pageTitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
-    // MARK: - Tab Bar
+    private var browserTopChrome: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                BrowserAddressBarIcon(isLoading: manager?.isLoading ?? false)
+                    .accessibilityHidden(true)
+
+                TextField("Search or enter URL", text: $addressText)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .focused($addressFocused)
+                    .disabled(isAgentBusy)
+                    .onSubmit {
+                        let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        pool.touchActivity()
+                        manager?.loadURL(trimmed)
+                    }
+
+                if manager?.isLoading ?? false {
+                    Button { manager?.webView.stopLoading() } label: {
+                        Label("Stop Loading", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isAgentBusy)
+                    .transition(.identity)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.leading, 13)
+            .padding(.trailing, 8)
+            .modifier(BrowserGlassPill())
+            .padding(.horizontal, 12)
+
+            tabBar
+        }
+        .padding(.vertical, 8)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .bottom) {
+            Divider().allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .allowsHitTesting(!isAgentBusy)
+    }
+
+    // MARK: - Tabs
 
     private var tabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(pool.tabs) { tab in
                     tabButton(for: tab)
                 }
 
-                // Tab count badge
                 Text("\(pool.tabs.count)/\(BrowserTabPool.maxTabs)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                    .padding(.leading, 4)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
-        .background(Color(UIColor.tertiarySystemBackground))
     }
 
     private func tabButton(for tab: BrowserTabPool.Tab) -> some View {
         let isSelected = tab.id == pool.selectedTabId
-        return Button {
-            pool.selectedTabId = tab.id
-        } label: {
-            HStack(spacing: 4) {
-                Text(tabLabel(for: tab))
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                    .lineLimit(1)
-                    .frame(maxWidth: 120)
-
-                if !isAgentBusy {
-                    Button {
-                        _ = pool.closeTab(id: tab.id)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
+        let title = tabLabel(for: tab)
+        return HStack(spacing: 0) {
+            // Sibling controls avoid nesting a close Button inside selection.
+            Button {
+                pool.selectedTabId = tab.id
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isSelected ? "circle.inset.filled" : "circle")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                        .lineLimit(1)
+                        .frame(maxWidth: 120, alignment: .leading)
                 }
+                .padding(.leading, 12)
+                .padding(.trailing, 5)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.15) : Color(UIColor.systemGray5))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule().stroke(isSelected ? Color.accentColor.opacity(0.4) : Color.clear, lineWidth: 1)
-            )
+            .disabled(isAgentBusy)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            if !isAgentBusy {
+                Button {
+                    _ = pool.closeTab(id: tab.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Close tab: \(title)"))
+            }
         }
         .buttonStyle(.plain)
+        .background {
+            Capsule().fill(isSelected
+                ? Color.accentColor.opacity(0.12)
+                : Color(uiColor: .secondarySystemBackground))
+        }
+        .overlay {
+            Capsule().strokeBorder(isSelected
+                ? Color.accentColor.opacity(0.34)
+                : Color(uiColor: .separator).opacity(0.65), lineWidth: 0.75)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private func tabLabel(for tab: BrowserTabPool.Tab) -> String {
@@ -305,11 +351,32 @@ struct BrowserSheetView: View {
     }
 }
 
+/// The address bar uses native glass chrome, not a blur over the web content.
+/// The opaque alternative supports Reduce Transparency.
+private struct BrowserGlassPill: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.clear, in: .capsule)
+        } else {
+            content
+                .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(Color(uiColor: .separator).opacity(0.65), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+        }
+    }
+}
+
 // MARK: - Address Bar Loading Icon
 
 /// Globe icon with a spinning arc border when loading.
 private struct BrowserAddressBarIcon: View {
     let isLoading: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var spinning = false
 
     var body: some View {
@@ -324,8 +391,8 @@ private struct BrowserAddressBarIcon: View {
                     .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .frame(width: 22, height: 22)
                     .rotationEffect(.degrees(spinning ? 360 : 0))
-                    .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spinning)
-                    .onAppear { spinning = true }
+                    .animation(reduceMotion ? nil : .linear(duration: 1).repeatForever(autoreverses: false), value: spinning)
+                    .onAppear { spinning = !reduceMotion }
                     .onDisappear { spinning = false }
                     .transition(.identity)
             }
