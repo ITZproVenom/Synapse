@@ -358,7 +358,7 @@ private struct BrowserGlassPill: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !reduceTransparency {
-            content.glassEffect(.regular, in: .capsule)
+            content.glassEffect(.clear, in: .capsule)
         } else {
             content
                 .background(Color(uiColor: .secondarySystemBackground), in: Capsule())

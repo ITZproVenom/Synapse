@@ -217,7 +217,11 @@ private extension ContentView {
         .tint(.indigo)
         .accessibilityIdentifier("synapse.home.newConversation")
         if #available(iOS 26, *), !synapseReduceTransparency {
-            action.buttonStyle(.glassProminent)
+            action.buttonStyle(.plain)
+                .foregroundStyle(Color.indigo)
+                .frame(minHeight: 48)
+                .contentShape(Capsule())
+                .glassEffect(.clear.interactive(), in: .capsule)
         } else {
             action.buttonStyle(.borderedProminent)
         }
@@ -282,7 +286,7 @@ private extension ContentView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: 15))
             if #available(iOS 26, *), !synapseReduceTransparency {
-                tile.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 15))
+                tile.glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 15))
             } else {
                 tile.background(Color(uiColor: .secondarySystemGroupedBackground),
                                 in: RoundedRectangle(cornerRadius: 15))
@@ -295,7 +299,7 @@ private extension ContentView {
     var synapseDock: some View {
         if #available(iOS 26, *), !synapseReduceTransparency {
             synapseDockContent
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+                .glassEffect(.clear, in: RoundedRectangle(cornerRadius: 20))
                 .padding(.horizontal, 8)
                 .padding(.bottom, 3)
         } else {

@@ -128,7 +128,7 @@ struct SearchBarSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), !reduceTransparency {
-            content.glassEffect(.regular, in: .capsule)
+            content.glassEffect(.clear, in: .capsule)
         } else {
             content
                 .background(WorkspaceSidebarPalette.folder, in: Capsule())

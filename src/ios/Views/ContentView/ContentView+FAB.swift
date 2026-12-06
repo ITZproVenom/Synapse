@@ -125,7 +125,7 @@ extension ContentView {
     /// variance ~1.2 across its centre). Putting the icon inside means the glass
     /// is the background and the glyph rides on top of it.
     ///
-    /// iOS 26+: `.glassEffect(.regular[.tint], in: .circle)`. The old manual
+    /// iOS 26+: `.glassEffect(.clear[.tint], in: .circle)`. The old manual
     /// `.shadow` is dropped on that path on purpose — Liquid Glass renders its
     /// own shadow/edge, and stacking the hand-rolled one on top reads as a dark
     /// halo rather than depth. Sub-26 keeps the original opaque circle AND its
@@ -163,7 +163,7 @@ extension ContentView {
             icon()
                 .frame(width: 56, height: 56)
                 .glassEffect(
-                    tint.map { Glass.regular.tint($0) } ?? Glass.regular,
+                    tint.map { Glass.clear.tint($0) } ?? Glass.clear,
                     in: .circle
                 )
                 // [T-fab-glass-contextmenu-regression] Without this the long-press
