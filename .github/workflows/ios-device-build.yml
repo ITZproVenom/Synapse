@@ -56,10 +56,12 @@ jobs:
       - name: Install native build tools
         run: |
           set -euo pipefail
-          brew install ninja llvm libarchive pkg-config meson
+          brew install ninja llvm lld libarchive pkg-config meson
           llvm_bin="$(brew --prefix llvm)/bin"
+          lld_bin="$(brew --prefix lld)/bin"
+          "$lld_bin/ld.lld" --version
           archive_prefix="$(brew --prefix libarchive)"
-          printf '%s\n' "$llvm_bin" >> "$GITHUB_PATH"
+          printf '%s\n' "$llvm_bin" "$lld_bin" >> "$GITHUB_PATH"
           printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig\n' "$archive_prefix" >> "$GITHUB_ENV"
           go version
           meson --version
