@@ -103,62 +103,18 @@ struct MessageContextMenuPreview: View {
     }
 }
 
-/// Background for the long-press preview platter.
-///
-/// Matches `UserBubbleSurface` so lifting a bubble doesn't jump from Liquid
-/// Glass to a flat colour card — the shape (`RoundedRectangle(cornerRadius: 18)`,
-/// non-`.continuous`) is deliberately the same one the bubble and the row's
-/// `.contentShape(.contextMenuPreview, …)` already use.
-///
-/// **The opaque base stays.** [T-ios-longpress-menu-preview-background] exists
-/// because the platter was showing through to the messages underneath: cells are
-/// hosted on a clear background and the menus hang off either a zero-size
-/// `Color.clear` overlay or a `tertiarySystemFill` bubble, so SwiftUI's snapshot
-/// of the attached view was effectively transparent. Glass is a translucent
-/// material, so using it ALONE would risk re-opening exactly that bug. Painting
-/// it over `ChatColors.background` keeps the platter opaque no matter what the
-/// system composites behind it, while the material still supplies the glass
-/// highlight and edge that make it read as continuous with the bubble.
+/// Solid base because collection cells have a transparent hosting surface.
 private struct ContextMenuPreviewSurface: ViewModifier {
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18)
-    }
-
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                // Opaque floor first — see the note above.
-                .background(shape.fill(ChatColors.background))
-                .glassEffect(.regular, in: shape)
-        } else {
-            content.background(ChatColors.background)
-        }
+        content.background(
+            RoundedRectangle(cornerRadius: 18)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+        )
     }
 }
 
-/// Preference key carrying the laid-out preview text size up to the platter.
-/// Background for the user message bubble.
-///
-/// Two states that must stay tellable apart at a glance:
-///
-///  - **Sent** (`isQueued == false`) — Liquid Glass on iOS 26+. These bubbles
-///    scroll over other messages, images and code blocks, so the material has
-///    genuinely varied content to sample; this is the case glass is for, the
-///    same as the tool-status bar and unlike `FolderSurface`, which had to fall
-///    back to a sampled constant for want of anything behind it.
-///  - **Queued** (`isQueued == true`) — deliberately NOT glass, on either OS.
-///    Glass reads as a settled, physical surface, which is the opposite of what
-///    a not-yet-sent message means. It keeps the existing empty fill + dashed
-///    border, so "queued" still looks provisional next to the solid glass of
-///    everything already sent.
-///
-/// The text is the modified content rather than an `.overlay`, which is what
-/// keeps it above the material: `.glassEffect` composites the material over the
-/// view it modifies, so an overlaid label would be painted underneath it and
-/// disappear (the FAB regression).
-/// [T-multi-select-share] True while chat rows are drawn for the share picker or an
-/// export: surfaces that only the live compositor can draw (Liquid Glass) fall back
-/// to their plain fill, so an offscreen `layer.render` still shows them.
+// Export and share views set this environment bit for any snapshot-specific
+// rendering. The new transcript card itself paints an opaque surface in both paths.
 private struct ChatSnapshotRenderingKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -172,31 +128,27 @@ extension EnvironmentValues {
 
 private struct UserBubbleSurface: ViewModifier {
     let isQueued: Bool
-    @Environment(\.chatSnapshotRendering) private var snapshotRendering
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    /// Matches `.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))`
-    /// on the row exactly — including the default (non-`.continuous`) corner
-    /// style. A `.continuous` bubble against a circular-arc preview clip would
-    /// show the corners subtly change shape as the long-press lift begins.
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 18)
-    }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18) }
 
     func body(content: Content) -> some View {
-        if isQueued {
-            // Provisional look, identical on every OS version.
-            content
-                .background(shape.fill(Color.clear))
-                .overlay(
-                    shape
-                        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                        .foregroundStyle(ChatColors.secondaryText.opacity(0.5))
+        content
+            .background {
+                shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .overlay {
+                        shape.fill(Color(uiColor: .systemIndigo).opacity(isQueued ? 0.03 : 0.08))
+                    }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    Color(uiColor: .systemIndigo).opacity(contrast == .increased ? 0.72 : 0.28),
+                    style: StrokeStyle(lineWidth: contrast == .increased ? 1.5 : 1,
+                                       dash: isQueued ? [5, 4] : [])
                 )
-        } else if #available(iOS 26.0, *), !snapshotRendering {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(shape.fill(ChatColors.userBubble))
-        }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
     }
 }
 
@@ -339,41 +291,44 @@ struct ChatMessageRow: View {
     // MARK: Compact Divider Row
 
     private var compactDividerRow: some View {
-        HStack(spacing: 10) {
-            VStack { Divider() }
-            HStack(spacing: 5) {
-                if message.isCompactLoading {
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .frame(width: 12, height: 12)
-                } else {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left")
-                        .font(.system(size: 10))
-                }
-                SearchHighlightText(message.content, key: searchKey())
-                    .font(.system(size: 12, weight: .medium))
-                if !message.isCompactLoading && message.compactSummary != nil {
-                    Button {
-                        let summary = message.compactSummary ?? ""
-                        if let onShowCompactSummary {
-                            onShowCompactSummary(summary)
-                        } else {
-                            showCompactSummary = true
-                        }
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 12))
-                    }
-                    .buttonStyle(.plain)
-                }
+        HStack(alignment: .center, spacing: 9) {
+            if message.isCompactLoading {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .fixedSize()
-            VStack { Divider() }
+            SearchHighlightText(message.content, key: searchKey())
+                .font(.footnote.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if !message.isCompactLoading && message.compactSummary != nil {
+                Button {
+                    let summary = message.compactSummary ?? ""
+                    if let onShowCompactSummary {
+                        onShowCompactSummary(summary)
+                    } else {
+                        showCompactSummary = true
+                    }
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.subheadline)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Conversation summary"))
+            }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .frame(minHeight: 44)
+        .background(Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .sheet(isPresented: $showCompactSummary) {
             CompactSummarySheet(summary: message.compactSummary ?? "", onRevert: onRevertCompact)
         }
@@ -381,37 +336,29 @@ struct ChatMessageRow: View {
 
     // MARK: System Divider Row
 
-    /// Shared divider-style row for system info messages.
+    /// System events sit in a neutral band, distinct from both speakers.
     private func systemDividerRow(icon: String?, loading: Bool, compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            VStack { Divider() }
-            HStack(spacing: 5) {
-                if loading {
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .frame(width: 12, height: 12)
-                } else if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 10))
-                }
-                SearchHighlightText(message.content, key: searchKey())
-                    .font(.system(size: 12, weight: .medium))
-                    .multilineTextAlignment(.center)
+        HStack(alignment: .top, spacing: 8) {
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if let icon {
+                Image(systemName: icon)
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
             }
-            .foregroundStyle(.secondary)
-            // [T-browser-download-ux-v4] No .lineLimit(1).fixedSize() here:
-            // fixedSize forced the text to its full ideal width, so a long
-            // systemInfo line (e.g. pre-v3 "Downloaded … to /var/minis/… —
-            // minis://…" rows persisted in history) overflowed BOTH screen
-            // edges from this centered row. layoutPriority keeps the flexible
-            // dividers from squeezing the text; past the available width the
-            // text wraps (UIKit breaks unspaced tokens like paths/URLs
-            // mid-word) instead of clipping.
-            .layoutPriority(1)
-            VStack { Divider() }
+            SearchHighlightText(message.content, key: searchKey())
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, compact ? 16 : 6)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .quaternarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 12 : 6)
     }
 
     // MARK: User Row
@@ -426,41 +373,54 @@ struct ChatMessageRow: View {
     }
 
     private var userRow: some View {
-        HStack {
-            Spacer(minLength: 60)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Label("You", systemImage: "person.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .lineLimit(1)
 
-            VStack(alignment: .trailing, spacing: 6) {
-                // User-attached files above the text bubble
-                if !message.attachments.isEmpty {
-                    UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
-                } else if !message.inputAttachments.isEmpty {
-                    // Queued message: show previews from cache before queue drain
-                    QueuedAttachmentPreview(attachments: message.inputAttachments)
-                }
+                Spacer(minLength: 0)
 
-                if !userDisplayText.isEmpty {
-                    HStack(spacing: 6) {
-                        SearchHighlightText(userDisplayText, key: searchKey())
-                            .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
-                            .foregroundStyle(message.isQueued ? ChatColors.secondaryText : ChatColors.primaryText)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .modifier(UserBubbleSurface(isQueued: message.isQueued))
-
-                        if message.isQueued {
-                            if let onWithdraw {
-                                Button {
-                                    onWithdraw()
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 22))
-                                        .foregroundStyle(.red)
-                                }
-                            }
+                if message.isQueued {
+                    Text("Queued")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let onWithdraw {
+                        Button(action: onWithdraw) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(Color(uiColor: .systemRed))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Withdraw queued message"))
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
+
+            if !message.attachments.isEmpty {
+                UserAttachmentList(attachments: message.attachments, searchMessageId: message.id)
+            } else if !message.inputAttachments.isEmpty {
+                QueuedAttachmentPreview(attachments: message.inputAttachments)
+            }
+
+            if !userDisplayText.isEmpty {
+                SearchHighlightText(userDisplayText, key: searchKey())
+                    .font(.system(size: FontSettings.shared.scaledMessage(16.5)))
+                    .foregroundStyle(ChatColors.primaryText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(UserBubbleSurface(isQueued: message.isQueued))
             .modifier(MinisOpenURLHandler())
             .contentShape(Rectangle())
             // [T-ios-usermsg-contextmenu-preview-shape] The hit-test shape above
@@ -531,9 +491,8 @@ struct ChatMessageRow: View {
                 // long-press preview isn't transparent (see MessageContextMenuPreview).
                 MessageContextMenuPreview(text: message.content)
             }
-        }
         .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         // [T-ios-delete-from-message] Suffix deletion is irreversible and takes
         // the following replies with it, so it gets an explicit confirmation
         // rather than firing straight off the menu.
@@ -557,8 +516,7 @@ struct ChatMessageRow: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [Color(red: 0.72, green: 0.69, blue: 0.59),
-                                     Color(red: 0.6, green: 0.6, blue: 0.55)],
+                            colors: [Color(uiColor: .systemTeal), Color(uiColor: .systemIndigo)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )

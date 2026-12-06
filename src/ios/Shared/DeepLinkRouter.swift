@@ -18,7 +18,7 @@ extension Notification.Name {
 /// Supported URLs (all aliases match the Android side):
 ///   minis://share
 ///   minis://views/alarm
-///   minis://open_terminal[?init_command=…]
+///   minis://open_terminal
 ///   minis://open?session=<sid>&path=<scope-prefixed-path>  (openminis.app launcher round-trip)
 ///   minis://session/<id>      (legacy singular alias)
 ///   minis://sessions/<id>     (canonical — matches minis-sessions-cli)
@@ -67,7 +67,8 @@ enum DeepLinkRouter {
 
         case "open_terminal":
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            coord.terminalInitCommand = components?.queryItems?.first(where: { $0.name == "init_command" })?.value
+            // External URLs may open the terminal, but never insert shell input.
+            coord.terminalInitCommand = nil
             coord.showTerminal = true
 
         case "open":

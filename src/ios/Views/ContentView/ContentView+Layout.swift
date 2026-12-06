@@ -180,21 +180,14 @@ private extension ContentView {
                         .font(.body)
                         .foregroundStyle(.secondary)
                 }
-                Button {
-                    handleNewChatRequest()
-                } label: {
-                    Label("New conversation", systemImage: "plus")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.indigo)
-                .accessibilityIdentifier("synapse.home.newConversation")
+                synapseNewConversation
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Go right to it")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
+                    synapseTile("Models", detail: "Connect a provider or manage model groups",
+                                symbol: "cpu") { activeToolSheet = .providers }
                     synapseTile("Conversations", detail: "Find and organize your sessions",
                                 symbol: "bubble.left.and.bubble.right") { synapseArea = .sessions }
                     synapseTile("Alpine Terminal", detail: "Open the local Linux shell",
@@ -210,6 +203,24 @@ private extension ContentView {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("synapse.home")
+    }
+
+    @ViewBuilder
+    var synapseNewConversation: some View {
+        let action = Button {
+            handleNewChatRequest()
+        } label: {
+            Label("New conversation", systemImage: "plus")
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 38)
+        }
+        .tint(.indigo)
+        .accessibilityIdentifier("synapse.home.newConversation")
+        if #available(iOS 26, *), !synapseReduceTransparency {
+            action.buttonStyle(.glassProminent)
+        } else {
+            action.buttonStyle(.borderedProminent)
+        }
     }
 
     var synapseTools: some View {
@@ -229,8 +240,10 @@ private extension ContentView {
                             symbol: "globe") { activeToolSheet = .browser }
                 synapseTile("Browser settings", detail: "Manage browser data and tabs",
                             symbol: "slider.horizontal.3") { activeToolSheet = .browserManagement }
-                synapseTile("Alarms", detail: "Review the alarms in Synapse",
-                            symbol: "alarm") { showAlarmList = true }
+                if #available(iOS 26, *) {
+                    synapseTile("Alarms", detail: "Review the alarms in Synapse",
+                                symbol: "alarm") { showAlarmList = true }
+                }
                 synapseTile("Settings", detail: "Open tools, models, and connection settings",
                             symbol: "gearshape") { activeToolSheet = .settings }
             }
@@ -246,7 +259,7 @@ private extension ContentView {
     func synapseTile(_ title: LocalizedStringKey, detail: LocalizedStringKey,
                      symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(alignment: .center, spacing: 14) {
+            let tile = HStack(alignment: .center, spacing: 14) {
                 Image(systemName: symbol)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.indigo)
@@ -267,9 +280,13 @@ private extension ContentView {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 15))
             .contentShape(RoundedRectangle(cornerRadius: 15))
+            if #available(iOS 26, *), !synapseReduceTransparency {
+                tile.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 15))
+            } else {
+                tile.background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 15))
+            }
         }
         .buttonStyle(.plain)
     }
