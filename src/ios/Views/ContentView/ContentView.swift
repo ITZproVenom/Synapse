@@ -315,6 +315,7 @@ struct ContentView: View {
     // showSettings consolidated into activeToolSheet (.settings)
     @State var showTerminal = false
     @State var showsConversationLibrary = false
+    @State var showsConversationManager = false
     @ObservedObject var workbenchLockStore = SessionLockStore.shared
     @State var showAlarmList = false
     @State var hasAlarms = false
