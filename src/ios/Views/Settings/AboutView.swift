@@ -69,79 +69,56 @@ struct AboutView: View {
     }()
 
     var body: some View {
-        List {
-            // MARK: - Project Info
-            Section {
-                VStack(spacing: 8) {
-                    if let icon = UIImage(named: "AppIcon60x60") ?? UIImage(named: "AppIcon") {
-                        Image(uiImage: icon)
-                            .resizable()
-                            .frame(width: 80, height: 80)
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18)
-                                    .stroke(Color(UIColor.separator), lineWidth: 0.5)
-                            )
-                    }
-                    Text("Minis")
-                        .font(.title2.bold())
-                    Text("Version \(appVersion)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text("Built \(buildDate)")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        // Selectable so it can be copied into a bug report.
-                        .textSelection(.enabled)
-                    // [T-env-diagnostic-line] Sits with the build date because
-                    // it answers the same question — "what exactly is running?"
-                    // — and gets copied into the same bug reports.
-                    Text(environmentLine)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .textSelection(.enabled)
-                    Text("Minis is Your Fully Local, Fully Private On-Device Agent.")
-                        .font(.subheadline)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 32, weight: .medium))
+                        .accessibilityHidden(true)
+                    Text("Synapse")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("An iPhone workspace for models, conversations, and local tools.")
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .listRowBackground(Color.clear)
-            }
 
-            // MARK: - Links
-            Section("Links") {
-                Link(destination: URL(string: "https://github.com/OpenMinis")!) {
-                    Label {
-                        HStack {
-                            Text("GitHub Repository")
-                                .foregroundStyle(Color(UIColor.label))
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "link.circle.fill")
-                    }
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Build information").font(.headline)
+                    Text("Version \(appVersion)")
+                    Text("Built \(buildDate)")
+                    Text(environmentLine)
                 }
-                Link(destination: URL(string: "https://github.com/OpenMinis/OpenMinis/issues")!) {
-                    Label {
-                        HStack {
-                            Text("Report an Issue")
-                                .foregroundStyle(Color(UIColor.label))
-                            Spacer()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "exclamationmark.circle.fill")
-                    }
+                .font(.subheadline.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Project & credit").font(.headline)
+                    Text("Synapse is a GPLv3 fork of OpenMinis. Alpine runs locally; cloud models receive the prompts and context you send them.")
+                        .foregroundStyle(.secondary)
+                    projectLink("Synapse source", "https://github.com/ITZproVenom/Synapse")
+                    projectLink("Synapse issues", "https://github.com/ITZproVenom/Synapse/issues")
+                    projectLink("OpenMinis upstream", "https://github.com/OpenMinis/OpenMinis")
+                    projectLink("Third-party licenses", "https://github.com/ITZproVenom/Synapse/blob/main/THIRD_PARTY_LICENSES.md")
                 }
             }
+            .frame(maxWidth: 600)
+            .padding(22)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func projectLink(_ title: String, _ address: String) -> some View {
+        if let url = URL(string: address) {
+            Link(destination: url) {
+                Label(title, systemImage: "arrow.up.right")
+                    .frame(minHeight: 44)
+            }
+        }
     }
 }
