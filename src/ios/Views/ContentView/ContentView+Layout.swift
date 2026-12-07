@@ -18,19 +18,31 @@ extension ContentView {
 
     @ViewBuilder
     private func synapseRoot(useNavigationLinks: Bool) -> some View {
-        if showsConversationManager {
+        if showsAdvancedConversationManager {
             sessionList(useNavigationLinks: useNavigationLinks)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
-                            showsConversationManager = false
+                            showsAdvancedConversationManager = false
                         } label: {
-                            Label("Library", systemImage: "chevron.backward")
+                            Label("Organize", systemImage: "chevron.backward")
                         }
-                        .accessibilityIdentifier("synapse.manager.back")
+                        .accessibilityIdentifier("synapse.advanced-manager.back")
                     }
                 }
 
+        } else if showsConversationManager {
+            SynapseConversationOrganizer(
+                entries: sessions.filter { !Self.isNewSessionId($0.id) }.map {
+                    SynapseConversationOrganizer.Entry(activity: workbenchActivity($0), folderID: $0.folderId)
+                },
+                folders: folders.map { SynapseConversationOrganizer.Folder(id: $0.id, title: $0.name) },
+                onBack: { showsConversationManager = false },
+                onOpen: { openSession($0) },
+                onAction: organizeConversation,
+                onAdvanced: { showsAdvancedConversationManager = true }
+            )
+            .toolbar(.hidden, for: .navigationBar)
         } else if showsConversationLibrary {
             SynapseConversationLibrary(
                 activities: sessions.filter { !Self.isNewSessionId($0.id) }.map(workbenchActivity),
@@ -50,6 +62,21 @@ extension ContentView {
                 onSettings: { activeToolSheet = .settings }
             )
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func organizeConversation(_ action: SynapseConversationOrganizer.Action, _ id: String) {
+        guard !workbenchLockStore.isVisuallyLocked(id),
+              let session = sessions.first(where: { $0.id == id }) else { return }
+        switch action {
+        case .rename:
+            sessionToEdit = session
+        case .move:
+            folderPickerRequest = FolderPickerRequest(
+                sessionIds: [id], fromMultiSelect: false, anyFiled: session.isFiled
+            )
+        case .export:
+            exportSessions(ids: [id], format: .plainText)
         }
     }
 
