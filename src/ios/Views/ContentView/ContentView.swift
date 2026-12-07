@@ -316,6 +316,7 @@ struct ContentView: View {
     @State var showTerminal = false
     @State var showsConversationLibrary = false
     @State var showsConversationManager = false
+    @State var showsAdvancedConversationManager = false
     @ObservedObject var workbenchLockStore = SessionLockStore.shared
     @State var showAlarmList = false
     @State var hasAlarms = false
