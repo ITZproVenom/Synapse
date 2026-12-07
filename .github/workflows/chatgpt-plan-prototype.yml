@@ -1,0 +1,19 @@
+name: ChatGPT plan provider protocol tests
+on:
+  push:
+    branches: [feat/chatgpt-plan-provider]
+    paths:
+      - 'experiments/ChatGPTPlan/**'
+      - '.github/workflows/chatgpt-plan-prototype.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift test --package-path experiments/ChatGPTPlan
