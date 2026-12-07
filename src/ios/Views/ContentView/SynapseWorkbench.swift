@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 /// Synapse's front door. This view owns presentation only: the existing
 /// coordinator owns sessions, routing, permissions and the actual tools.
@@ -17,6 +19,9 @@ struct SynapseWorkbench: View {
     var onBrowser: () -> Void
     var onSettings: () -> Void
 
+    @State private var showsTeamBrief = false
+    @State private var teamBrief = SynapseTeamBrief()
+
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -25,6 +30,28 @@ struct SynapseWorkbench: View {
             VStack(alignment: .leading, spacing: 28) {
                 masthead
                 startPanel
+                Button {
+                    showsTeamBrief = true
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(systemName: "person.2").accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Team Brief").font(.headline)
+                            Text("Define the work before assigning it to models.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                    .contentShape(RoundedRectangle(cornerRadius: 18))
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("synapse.workbench.teamBrief")
                 activitySection
                 instruments
             }
@@ -35,6 +62,9 @@ struct SynapseWorkbench: View {
         }
         .background(Color(uiColor: .systemBackground))
         .accessibilityIdentifier("synapse.workbench")
+        .sheet(isPresented: $showsTeamBrief) {
+            SynapseTeamBriefEditor(brief: $teamBrief)
+        }
     }
 
     private var masthead: some View {
@@ -288,5 +318,78 @@ struct SynapseConversationLibrary: View {
         }
         .padding(.top, 8)
         .background(Color(uiColor: .systemBackground))
+    }
+}
+
+private struct SynapseTeamBrief {
+    var goal = ""
+    var roles = ""
+    var checks = ""
+
+    var canCopy: Bool { !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var formatted: String {
+        [("Goal", goal), ("Model roles", roles), ("Success criteria", checks)]
+            .compactMap { section -> String? in
+                let text = section.1.trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? nil : "## \(section.0)\n\(text)"
+            }
+            .joined(separator: "\n\n")
+    }
+}
+
+private struct SynapseTeamBriefEditor: View {
+    @Binding var brief: SynapseTeamBrief
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("What should the team deliver?", text: $brief.goal, axis: .vertical)
+                        .accessibilityIdentifier("synapse.teamBrief.goal")
+                } header: {
+                    Text("Goal")
+                }
+                Section {
+                    TextField("For example: Draft, critique, then synthesize", text: $brief.roles, axis: .vertical)
+                        .accessibilityIdentifier("synapse.teamBrief.roles")
+                } header: {
+                    Text("Model roles")
+                }
+                Section {
+                    TextField("How will you know the work is done?", text: $brief.checks, axis: .vertical)
+                        .accessibilityIdentifier("synapse.teamBrief.checks")
+                } header: {
+                    Text("Success criteria")
+                }
+                Section {
+                    Button {
+                        guard brief.canCopy else { return }
+                        UIPasteboard.general.setItems(
+                            [[UTType.utf8PlainText.identifier: brief.formatted]],
+                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)]
+                        )
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy brief", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .disabled(!brief.canCopy)
+                    .accessibilityIdentifier("synapse.teamBrief.copy")
+                } footer: {
+                    Text("Nothing is sent from this screen. Paste the brief into a chat when you’re ready. The copy expires in five minutes.")
+                }
+            }
+            .navigationTitle("Team Brief")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("synapse.teamBrief.done")
+                }
+            }
+            .onChange(of: brief.formatted) { _, _ in copied = false }
+        }
     }
 }

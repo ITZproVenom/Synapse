@@ -18,4 +18,28 @@ final class SynapseWorkbenchUITests: XCTestCase {
         app.buttons["synapse.library.back"].tap()
         XCTAssertTrue(newTask.waitForExistence(timeout: 5))
     }
+
+    func testTeamBriefKeepsDraftWhileReturningToWorkbench() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-launchScreen", "3"]
+        app.launch()
+
+        let entry = app.buttons["synapse.workbench.teamBrief"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
+
+        let goal = app.descendants(matching: .any)["synapse.teamBrief.goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        let copy = app.buttons["synapse.teamBrief.copy"]
+        XCTAssertFalse(copy.isEnabled)
+        goal.tap()
+        goal.typeText("Compare the drafts")
+        app.buttons["synapse.teamBrief.done"].tap()
+
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        XCTAssertEqual(goal.value as? String, "Compare the drafts")
+        XCTAssertTrue(copy.isEnabled)
+    }
 }
