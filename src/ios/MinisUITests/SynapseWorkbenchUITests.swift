@@ -11,6 +11,10 @@ final class SynapseWorkbenchUITests: XCTestCase {
         XCTAssertTrue(library.exists)
         library.tap()
         XCTAssertTrue(app.textFields["synapse.library.filter"].waitForExistence(timeout: 5))
+        app.buttons["synapse.library.manage"].tap()
+        XCTAssertTrue(app.buttons["synapse.organizer.folder"].waitForExistence(timeout: 5))
+        app.buttons["synapse.organizer.back"].tap()
+        XCTAssertTrue(app.textFields["synapse.library.filter"].waitForExistence(timeout: 5))
         app.buttons["synapse.library.back"].tap()
         XCTAssertTrue(newTask.waitForExistence(timeout: 5))
     }
