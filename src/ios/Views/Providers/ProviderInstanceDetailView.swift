@@ -36,6 +36,8 @@ struct ProviderInstanceDetailView: View {
     @State private var editingModelEntry: ModelEntry?
     @State private var pendingDeleteModelEntry: ModelEntry?
     @State private var showKeyRevealed = false
+    private enum InspectorPanel: Hashable { case connection, models, advanced }
+    @State private var inspectorPanel: InspectorPanel = .connection
 
     private var instance: ProviderInstance? {
         store.instance(for: instanceId)
@@ -194,266 +196,35 @@ struct ProviderInstanceDetailView: View {
 
     @ViewBuilder
     private func instanceContent(_ instance: ProviderInstance) -> some View {
-        List {
-            // MARK: Label
-            Section("Label") {
-                TextField("Label", text: $editingLabel)
-                    // [T-provider-label-keyboard] Same reason as the Add flow: this
-                    // screen also hosts `.numberPad` fields (Context Window, Max
-                    // Output Tokens), and an undeclared keyboardType can inherit
-                    // the numeric type from whichever field was focused last.
-                    .keyboardType(.default)
-                    // [T-provider-label-keyboard issue #364] `.nickname`, not
-                    // `.none`. `.textContentType(.none)` compiles to nil — byte
-                    // identical to declaring nothing — so it only withholds an
-                    // explicit type and leaves the heuristic free to guess. A
-                    // POSITIVE non-credential marker tells AutoFill what the field
-                    // actually is. Never `.username`: that is precisely the pairing
-                    // AutoFill looks for beside a password field.
-                    //
-                    // This is the belt to the credential field's braces, not a
-                    // replacement for it — the earlier attempt proved the
-                    // Label-side declaration alone does not break the pairing.
-                    .textContentType(.nickname)
-                    .textInputAutocapitalization(.words)
-                    .onAppear { editingLabel = instance.label }
-                    .onSubmit { saveLabel(instance) }
-                    .onChange(of: editingLabel) { _ in saveLabel(instance) }
-            }
-
-            // MARK: Credential
-            Section {
-                credentialSection(instance)
-            } header: {
-                Text("Credential")
-            } footer: {
-                Text(instance.credentialType == .apiKey
-                     ? "API key is stored securely in the iOS Keychain."
-                     : "OAuth tokens are stored per-instance in the iOS Keychain.")
-            }
-
-            // MARK: Custom Base URL
-            customBaseURLSection(instance)
-
-            // [T-mimo-shadow-voice] These LLM-config fields are gated by their own
-            // providerType/capability checks (supportsCustomUserAgent, API-format
-            // = OpenAI, supportsAzureMode, supportsImageEndpointSetting), so they
-            // already show only where relevant. The old `!isVoiceOnlyProvider`
-            // wrapper is removed: an instance is no longer classified voice-only,
-            // and a mixed vendor (MiMo) is a normal OpenAI-compat provider that
-            // should expose these settings.
-
-            // MARK: Custom User-Agent (custom-base OpenAI/Anthropic-compat only)
-            if instance.supportsCustomUserAgent {
-                customUserAgentSection(instance)
-            }
-
-            // MARK: Response idle timeout (OpenAI-compatible Chat Completions only)
-            // [T-sse-idle-timeout] Not for Codex sign-in (Responses API), nor
-            // for any other provider type: their streams keep the 120 s default.
-            if instance.providerType == .openAI
-                && !(instance.credentialType == .oauth && instance.effectiveCustomBaseURL == nil) {
-                responseIdleTimeoutSection(instance)
-            }
-
-            // MARK: API Format (OpenAI only)
-            if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
-                && instance.credentialType == .apiKey {
-                Section {
-                    Picker("API Format", selection: Binding(
-                        get: { instance.providerType == .openAIResponses },
-                        set: { useResponses in
-                            // Swap between .openAI and .openAIResponses
-                            // This requires recreating the instance since providerType is let.
-                            // Carry ALL other fields forward — otherwise switching the
-                            // format would silently reset imageEndpointMode / customUserAgent
-                            // / azureMode to their defaults. [T-ios-azure-openai]
-                            let newInstance = ProviderInstance(
-                                id: instance.id,
-                                label: instance.label,
-                                providerType: useResponses ? .openAIResponses : .openAI,
-                                credentialType: instance.credentialType,
-                                isEnabled: instance.isEnabled,
-                                createdAt: instance.createdAt,
-                                customBaseURL: instance.customBaseURL,
-                                appendV1Suffix: instance.appendV1Suffix,
-                                imageEndpointMode: instance.imageEndpointMode,
-                                imageEndpointResolved: instance.imageEndpointResolved,
-                                customUserAgent: instance.customUserAgent,
-                                azureMode: instance.azureMode
-                            )
-                            store.updateInstance(newInstance)
-                        }
-                    )) {
-                        Text("Chat Completions").tag(false)
-                        Text("Responses API").tag(true)
-                    }
-                } footer: {
-                    Text(instance.providerType == .openAIResponses
-                        ? "Uses /v1/responses endpoint format."
-                        : "Standard /v1/chat/completions format.")
-                }
-            }
-
-            // MARK: Azure OpenAI [T-ios-azure-openai]
-            if instance.supportsAzureMode {
-                azureModeSection(instance)
-            }
-
-            // MARK: Image Generation Endpoint (OpenAI-compatible providers)
-            // Lets the user override the auto-probe choice between
-            // /v1/images/generations and /v1/chat/completions for image output.
-            if instance.supportsImageEndpointSetting {
-                imageEndpointSection(instance)
-            }
-
-            // MARK: Manual OAuth Token (for OAuth instances with manual token)
-            //
-            // [T-copilot-oauth-only] Copilot is excluded for the same reason
-            // Antigravity is: `makeCopilotProvider` wires `oauthTokenProvider`
-            // to the session-token minter unconditionally and never reads the
-            // `manual-oauth-token` account this section writes. A token pasted
-            // here was stored, shown as "Configured", and then ignored on every
-            // request. The Add Provider screen already excludes it; this is the
-            // second entry point, which that fix missed.
-            if instance.credentialType == .oauth
-                && instance.providerType != .antigravity
-                && instance.providerType != .githubCopilot {
-                manualOAuthTokenSection(instance)
-            }
-
-            // MARK: Status
-            Section("Status") {
-                Toggle("Enabled", isOn: Binding(
-                    get: { instance.isEnabled },
-                    set: { newValue in
-                        let hasApiKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) != nil
-                        let hasOAuth = ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") != nil
-                            || (instance.providerType == .anthropic && ClaudeOAuthManager.shared.isAuthenticated(instanceId: instance.id))
-                        AppLogger(category: "Provider").info("toggleEnabled instanceId=\(instance.id.prefix(8)) type=\(instance.providerType.rawValue) old=\(instance.isEnabled) new=\(newValue) hasApiKey=\(hasApiKey) hasOAuth=\(hasOAuth)")
-                        var updated = instance
-                        updated.isEnabled = newValue
-                        store.updateInstance(updated)
-                    }
-                ))
-            }
-
-            // MARK: Quota
-            // [T-provider-quota] The account's upstream balance / quota, between
-            // Status and Thinking Rules (design §9.2). Hidden for a disabled
-            // instance or one without a credential.
-            ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
-
-            // MARK: Thinking Rules (Phase 2 §3)
-            // Placed directly above Models because a rule's scope is written against
-            // model ids — having the model list in view while authoring a pattern is
-            // what makes the pattern easy to get right.
-            ThinkingRulesSection(
-                instanceId: instance.id,
-                sampleModelId: store.entries(for: instance.id).first?.baseModel.id,
-                editorRequest: $thinkingEditorRequest
+        VStack(spacing: 0) {
+            SynapseInspectorHeader(
+                section: "PROVIDER",
+                subtitle: instance.providerType.displayName,
+                status: instance.isEnabled ? "Enabled" : "Disabled",
+                symbol: "point.3.connected.trianglepath.dotted"
             )
+            Picker("Provider inspector section", selection: $inspectorPanel) {
+                Text("Connection").tag(InspectorPanel.connection)
+                Text("Models").tag(InspectorPanel.models)
+                Text("Advanced").tag(InspectorPanel.advanced)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("synapse.provider.inspector.panels")
 
-            // MARK: Models
-            Section {
-                modelListSection(instance)
-            } header: {
-                HStack {
-                    Text("Models")
-                    Spacer()
-                    // [T-mimo-shadow-voice] Refresh always available now — the
-                    // fetch never wipes voice seed entries (replaceEntries
-                    // preserves them), so even a vendor whose /v1/models omits its
-                    // voice models can safely refresh to pull its text models.
-                    do {
-                        Button {
-                            refreshModels(instance)
-                        } label: {
-                            if isFetchingModels {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.clockwise")
-                                    Text("Refresh")
-                                }
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.secondary.opacity(0.15), in: Capsule())
-                            }
-                        }
-                        .disabled(isFetchingModels)
-                    }
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    // [T-ios-model-refresh-visible] The result of the last
-                    // Refresh: what was found, or why the list did not change.
-                    if let outcome = refreshOutcome {
-                        let summary = ModelRefreshSummary(outcome)
-                        Label(summary.text, systemImage: summary.systemImage)
-                            .font(.caption)
-                            .foregroundStyle(summary.isProblem ? .orange : .green)
-                            .textSelection(.enabled)
-                        if outcome.source == .kept {
-                            Text(AppLocalized("You may need to add the model ID manually."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    // Error (red)
-                    if let error = fetchError {
-                        let lines = error.components(separatedBy: .newlines)
-                        let truncated = lines.prefix(4).joined(separator: "\n")
-                            + (lines.count > 4 ? "\n…" : "")
-                        Text(truncated)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .textSelection(.enabled)
-                        Text(AppLocalized("You may need to add the model ID manually."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            List {
+                switch inspectorPanel {
+                case .connection: connectionSettings(instance)
+                case .models: modelCatalog(instance)
+                case .advanced: advancedSettings(instance)
                 }
             }
-
-            // MARK: Custom Model
-            Section {
-                Button("Add Custom Model") {
-                    showAddCustomModel = true
-                }
-            }
-
-            // MARK: Voice Service (shadow)
-            if store.hasVoiceModels(for: instance.id) {
-                Section {
-                    NavigationLink {
-                        ShadowVoiceProviderDetailView(instanceId: instance.id)
-                    } label: {
-                        HStack {
-                            Label("Voice Service", systemImage: "waveform")
-                            Spacer()
-                            if store.isVoiceShadowDisabled(instance.id) {
-                                Text("Hidden", comment: "Voice shadow disabled badge")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                } footer: {
-                    Text("Manage ASR/TTS models and Voice Services visibility.",
-                         comment: "Voice service section footer")
-                }
-            }
-
-            // MARK: Danger Zone
-            Section {
-                Button("Delete Provider", role: .destructive) {
-                    showDeleteConfirm = true
-                }
-            }
+            .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.immediately)
         }
+        .onChange(of: inspectorPanel) { _ in showKeyRevealed = false }
+        .background(Color(uiColor: .systemGroupedBackground))
         .sheet(isPresented: $showExportShare) {
             if let json = store.exportInstanceJSON(instanceId) {
                 let label = store.instance(for: instanceId).map(\.label) ?? "provider"
@@ -465,6 +236,274 @@ struct ProviderInstanceDetailView: View {
                 Text("Failed to export provider configuration.")
                     .foregroundStyle(.secondary)
                     .presentationDetents([.medium])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func connectionSettings(_ instance: ProviderInstance) -> some View {
+        // MARK: Label
+        Section("Label") {
+            TextField("Label", text: $editingLabel)
+                // [T-provider-label-keyboard] Same reason as the Add flow: this
+                // screen also hosts `.numberPad` fields (Context Window, Max
+                // Output Tokens), and an undeclared keyboardType can inherit
+                // the numeric type from whichever field was focused last.
+                .keyboardType(.default)
+                // [T-provider-label-keyboard issue #364] `.nickname`, not
+                // `.none`. `.textContentType(.none)` compiles to nil — byte
+                // identical to declaring nothing — so it only withholds an
+                // explicit type and leaves the heuristic free to guess. A
+                // POSITIVE non-credential marker tells AutoFill what the field
+                // actually is. Never `.username`: that is precisely the pairing
+                // AutoFill looks for beside a password field.
+                //
+                // This is the belt to the credential field's braces, not a
+                // replacement for it — the earlier attempt proved the
+                // Label-side declaration alone does not break the pairing.
+                .textContentType(.nickname)
+                .textInputAutocapitalization(.words)
+                .onAppear { editingLabel = instance.label }
+                .onSubmit { saveLabel(instance) }
+                .onChange(of: editingLabel) { _ in saveLabel(instance) }
+        }
+
+        // MARK: Credential
+        Section {
+            credentialSection(instance)
+        } header: {
+            Text("Credential")
+        } footer: {
+            Text(instance.credentialType == .apiKey
+                 ? "API key is stored securely in the iOS Keychain."
+                 : "OAuth tokens are stored per-instance in the iOS Keychain.")
+        }
+
+        // MARK: Custom Base URL
+        customBaseURLSection(instance)
+
+        // MARK: Manual OAuth Token (for OAuth instances with manual token)
+        //
+        // [T-copilot-oauth-only] Copilot is excluded for the same reason
+        // Antigravity is: `makeCopilotProvider` wires `oauthTokenProvider`
+        // to the session-token minter unconditionally and never reads the
+        // `manual-oauth-token` account this section writes. A token pasted
+        // here was stored, shown as "Configured", and then ignored on every
+        // request. The Add Provider screen already excludes it; this is the
+        // second entry point, which that fix missed.
+        if instance.credentialType == .oauth
+            && instance.providerType != .antigravity
+            && instance.providerType != .githubCopilot {
+            manualOAuthTokenSection(instance)
+        }
+
+        // MARK: Status
+        Section("Status") {
+            Toggle("Enabled", isOn: Binding(
+                get: { instance.isEnabled },
+                set: { newValue in
+                    let hasApiKey = ProviderKeychainHelper.loadAPIKey(instanceId: instance.id) != nil
+                    let hasOAuth = ProviderKeychainHelper.loadOAuthString(instanceId: instance.id, account: "manual-oauth-token") != nil
+                        || (instance.providerType == .anthropic && ClaudeOAuthManager.shared.isAuthenticated(instanceId: instance.id))
+                    AppLogger(category: "Provider").info("toggleEnabled instanceId=\(instance.id.prefix(8)) type=\(instance.providerType.rawValue) old=\(instance.isEnabled) new=\(newValue) hasApiKey=\(hasApiKey) hasOAuth=\(hasOAuth)")
+                    var updated = instance
+                    updated.isEnabled = newValue
+                    store.updateInstance(updated)
+                }
+            ))
+        }
+
+        // MARK: Quota
+        // [T-provider-quota] The account's upstream balance / quota, between
+        // Status and Thinking Rules (design §9.2). Hidden for a disabled
+        // instance or one without a credential.
+        ProviderQuotaSection(instance: instance, consoleURL: $quotaConsoleURL)
+    }
+
+    @ViewBuilder
+    private func modelCatalog(_ instance: ProviderInstance) -> some View {
+        // MARK: Models
+        Section {
+            modelListSection(instance)
+        } header: {
+            HStack {
+                Text("Models")
+                Spacer()
+                // [T-mimo-shadow-voice] Refresh always available now — the
+                // fetch never wipes voice seed entries (replaceEntries
+                // preserves them), so even a vendor whose /v1/models omits its
+                // voice models can safely refresh to pull its text models.
+                do {
+                    Button {
+                        refreshModels(instance)
+                    } label: {
+                        if isFetchingModels {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Refresh")
+                            }
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.secondary.opacity(0.15), in: Capsule())
+                        }
+                    }
+                    .disabled(isFetchingModels)
+                }
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                // [T-ios-model-refresh-visible] The result of the last
+                // Refresh: what was found, or why the list did not change.
+                if let outcome = refreshOutcome {
+                    let summary = ModelRefreshSummary(outcome)
+                    Label(summary.text, systemImage: summary.systemImage)
+                        .font(.caption)
+                        .foregroundStyle(summary.isProblem ? .orange : .green)
+                        .textSelection(.enabled)
+                    if outcome.source == .kept {
+                        Text(AppLocalized("You may need to add the model ID manually."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                // Error (red)
+                if let error = fetchError {
+                    let lines = error.components(separatedBy: .newlines)
+                    let truncated = lines.prefix(4).joined(separator: "\n")
+                        + (lines.count > 4 ? "\n…" : "")
+                    Text(truncated)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                    Text(AppLocalized("You may need to add the model ID manually."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        // MARK: Custom Model
+        Section {
+            Button("Add Custom Model") {
+                showAddCustomModel = true
+            }
+        }
+
+        // MARK: Voice Service (shadow)
+        if store.hasVoiceModels(for: instance.id) {
+            Section {
+                NavigationLink {
+                    ShadowVoiceProviderDetailView(instanceId: instance.id)
+                } label: {
+                    HStack {
+                        Label("Voice Service", systemImage: "waveform")
+                        Spacer()
+                        if store.isVoiceShadowDisabled(instance.id) {
+                            Text("Hidden", comment: "Voice shadow disabled badge")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Manage ASR/TTS models and Voice Services visibility.",
+                     comment: "Voice service section footer")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func advancedSettings(_ instance: ProviderInstance) -> some View {
+        // [T-mimo-shadow-voice] These LLM-config fields are gated by their own
+        // providerType/capability checks (supportsCustomUserAgent, API-format
+        // = OpenAI, supportsAzureMode, supportsImageEndpointSetting), so they
+        // already show only where relevant. The old `!isVoiceOnlyProvider`
+        // wrapper is removed: an instance is no longer classified voice-only,
+        // and a mixed vendor (MiMo) is a normal OpenAI-compat provider that
+        // should expose these settings.
+
+        // MARK: Custom User-Agent (custom-base OpenAI/Anthropic-compat only)
+        if instance.supportsCustomUserAgent {
+            customUserAgentSection(instance)
+        }
+
+        // MARK: Response idle timeout (OpenAI-compatible Chat Completions only)
+        // [T-sse-idle-timeout] Not for Codex sign-in (Responses API), nor
+        // for any other provider type: their streams keep the 120 s default.
+        if instance.providerType == .openAI
+            && !(instance.credentialType == .oauth && instance.effectiveCustomBaseURL == nil) {
+            responseIdleTimeoutSection(instance)
+        }
+
+        // MARK: API Format (OpenAI only)
+        if (instance.providerType == .openAI || instance.providerType == .openAIResponses)
+            && instance.credentialType == .apiKey {
+            Section {
+                Picker("API Format", selection: Binding(
+                    get: { instance.providerType == .openAIResponses },
+                    set: { useResponses in
+                        // Swap between .openAI and .openAIResponses
+                        // This requires recreating the instance since providerType is let.
+                        // Carry ALL other fields forward — otherwise switching the
+                        // format would silently reset imageEndpointMode / customUserAgent
+                        // / azureMode to their defaults. [T-ios-azure-openai]
+                        let newInstance = ProviderInstance(
+                            id: instance.id,
+                            label: instance.label,
+                            providerType: useResponses ? .openAIResponses : .openAI,
+                            credentialType: instance.credentialType,
+                            isEnabled: instance.isEnabled,
+                            createdAt: instance.createdAt,
+                            customBaseURL: instance.customBaseURL,
+                            appendV1Suffix: instance.appendV1Suffix,
+                            imageEndpointMode: instance.imageEndpointMode,
+                            imageEndpointResolved: instance.imageEndpointResolved,
+                            customUserAgent: instance.customUserAgent,
+                            azureMode: instance.azureMode
+                        )
+                        store.updateInstance(newInstance)
+                    }
+                )) {
+                    Text("Chat Completions").tag(false)
+                    Text("Responses API").tag(true)
+                }
+            } footer: {
+                Text(instance.providerType == .openAIResponses
+                    ? "Uses /v1/responses endpoint format."
+                    : "Standard /v1/chat/completions format.")
+            }
+        }
+
+        // MARK: Azure OpenAI [T-ios-azure-openai]
+        if instance.supportsAzureMode {
+            azureModeSection(instance)
+        }
+
+        // MARK: Image Generation Endpoint (OpenAI-compatible providers)
+        // Lets the user override the auto-probe choice between
+        // /v1/images/generations and /v1/chat/completions for image output.
+        if instance.supportsImageEndpointSetting {
+            imageEndpointSection(instance)
+        }
+
+        // MARK: Thinking Rules (Phase 2 §3)
+        // Placed directly above Models because a rule's scope is written against
+        // model ids — having the model list in view while authoring a pattern is
+        // what makes the pattern easy to get right.
+        ThinkingRulesSection(
+            instanceId: instance.id,
+            sampleModelId: store.entries(for: instance.id).first?.baseModel.id,
+            editorRequest: $thinkingEditorRequest
+        )
+
+        // MARK: Danger Zone
+        Section {
+            Button("Delete Provider", role: .destructive) {
+                showDeleteConfirm = true
             }
         }
     }
@@ -2046,5 +2085,43 @@ struct ModelRefreshSummary {
                           why, outcome.diff.total)
             isProblem = true
         }
+    }
+}
+
+/** Shared presentation for Synapse’s connection and model-group inspectors. */
+struct SynapseInspectorHeader: View {
+    let section: String
+    let subtitle: String
+    let status: String
+    let symbol: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(section, systemImage: symbol)
+                .font(.caption.weight(.semibold).monospaced())
+                .tracking(2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(subtitle).font(.title2.bold())
+                    statusLabel
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(subtitle).font(.title2.bold())
+                    statusLabel
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+    }
+
+    private var statusLabel: some View {
+        Text(status)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
     }
 }

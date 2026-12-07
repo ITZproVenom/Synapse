@@ -20,8 +20,44 @@ struct ProviderInstancesView: View {
     /// it must never be a one-swipe irreversible act.
     @State private var pendingDeleteInstance: ProviderInstance?
 
+    private enum Panel: String, Hashable { case connections, voice }
+    @State private var panel: Panel = .connections
+
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Provider area", selection: $panel) {
+                Text("Connections").tag(Panel.connections)
+                Text("Voice services").tag(Panel.voice)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .accessibilityIdentifier("synapse.providers.area")
+            providerList
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Providers")
+    }
+
+    private var providerList: some View {
         List {
+            if panel == .connections {
+                Section {
+                    Button {
+                        showAddProvider = true
+                    } label: {
+                        Label("Connect a provider", systemImage: "plus.circle")
+                            .frame(minHeight: 44)
+                    }
+                    Button {
+                        showImportFile = true
+                    } label: {
+                        Label("Import configuration", systemImage: "square.and.arrow.down")
+                            .frame(minHeight: 44)
+                    }
+                } footer: {
+                    Text("Cloud providers receive prompts and any context you choose to send.")
+                }
             // [T-mimo-shadow-voice] EVERY instance appears under its providerType
             // section now (no voice-only exclusion) — a mixed vendor like MiMo
             // shows its text models here AND a shadow voice row below ("dual
@@ -68,6 +104,24 @@ struct ProviderInstancesView: View {
                     }
                 }
             }
+            if store.instances.isEmpty {
+                Section {
+                    VStack(spacing: 8) {
+                        Image(systemName: "key.slash")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.quaternary)
+                        Text("No providers configured")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Add a provider to get started.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                }
+            }
+            } else {
             // [T-mimo-shadow-voice] Voice Services = a read-only SHADOW view of any
             // instance that has audio-modality models, FOLDED by base URL so two
             // instances on the same host show one row (shares that instance's
@@ -96,29 +150,20 @@ struct ProviderInstancesView: View {
                     }
                 }
             }
-
-            if store.instances.isEmpty {
-                Section {
-                    VStack(spacing: 8) {
-                        Image(systemName: "key.slash")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.quaternary)
-                        Text("No providers configured")
+                if shadows.isEmpty {
+                    Section {
+                        Label("No voice services connected", systemImage: "waveform")
+                        Text("Voice-capable providers appear here after you connect them.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        Text("Add a provider to get started.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
                 }
             }
         }
-        .navigationTitle("Providers")
+        .accessibilityIdentifier("synapse.providers.list")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !store.instances.isEmpty {
+            if panel == .connections && !store.instances.isEmpty {
                 ToolbarItem(placement: .topBarLeading) {
                     EditButton()
                 }

@@ -15,8 +15,38 @@ struct ModelGroupsView: View {
     @State private var pendingDeleteGroup: ModelGroup?
     @AppStorage("cloudSync.v2.enabled") private var iCloudSyncEnabled: Bool = false
 
+    private enum Panel: String, Hashable { case groups, defaults, runtime }
+    @State private var panel: Panel = .groups
+
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Model routing area", selection: $panel) {
+                Text("Groups").tag(Panel.groups)
+                Text("Defaults").tag(Panel.defaults)
+                Text("Agent").tag(Panel.runtime)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .accessibilityIdentifier("synapse.routing.area")
+            routingList
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Model Routing")
+    }
+
+    private var routingList: some View {
         List {
+            if panel == .groups {
+                Section {
+                    Button {
+                        newGroupName = ""
+                        showCreateGroup = true
+                    } label: {
+                        Label("Create a model group", systemImage: "plus.circle")
+                            .frame(minHeight: 44)
+                    }
+                }
             if store.modelGroups.isEmpty {
                 Section {
                     VStack(spacing: 8) {
@@ -83,8 +113,11 @@ struct ModelGroupsView: View {
                 }
             }
 
-            // Default assignments
-            if !store.modelGroups.isEmpty {
+            } else if panel == .defaults {
+                if store.modelGroups.isEmpty {
+                    Text("Create a model group before assigning defaults.")
+                        .foregroundStyle(.secondary)
+                } else {
                 Section {
                     GroupSlotPicker(
                         label: "Default Primary",
@@ -131,11 +164,12 @@ struct ModelGroupsView: View {
                 }
             }
 
-            // Agent Loop Models
-            AgentLoopModelsSection(showAddModels: $showAddAgentModels,
-                                   showAddGroups: $showAddAgentGroups)
+            } else {
+                AgentLoopModelsSection(showAddModels: $showAddAgentModels,
+                                       showAddGroups: $showAddAgentGroups)
+            }
         }
-        .navigationTitle("Model Groups")
+        .accessibilityIdentifier("synapse.routing.list")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddAgentModels) {
             NavigationStack {

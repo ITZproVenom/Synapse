@@ -71,10 +71,10 @@ extension AIChatView {
                 },
                 onShareMessages: { messageId in openSharePicker(selecting: messageId) },
                 maxContentWidth: maxContentWidth ?? 0,
-                floatingBarHeight: floatingBarHeight,
-                inputBarHeight: inputBarHeight,
+                floatingBarHeight: 0,
+                inputBarHeight: 0,
                 extraTopInset: Self.listTopInset(forTopBanners: topBannersHeight),
-                composerLiveHeight: composerLiveHeight
+                composerLiveHeight: dockedTranscriptInset
             )
             // Empty/loading overlay for tap-to-dismiss-keyboard.
             // Placed BEFORE the directory timeline in the ZStack so the
@@ -87,19 +87,27 @@ extension AIChatView {
                     .contentShape(Rectangle())
                     .onTapGesture { inputFocused = false }
             }
-            // Empty-chat onboarding tip: a single card explaining the
-            // per-session vs cross-session /var/minis/ layout. Only shown
-            // on a true draft (vm.sessionId == nil) — opening an existing
-            // session would otherwise flash the card during the brief
-            // window before its messages load. Returning users with any
-            // prior chat skip the tip even on a fresh draft (so it's a
-            // genuine first-launch hint).
-            if vm.sessionId == nil
-                && vm.messages.isEmpty
-                && !vm.isLoadingSession
-                && (totalSessionCount ?? Int.max) == 0 {
-                EmptyChatDirectoryTimeline(onBrowse: { showFileBrowser = true })
-                    .padding(.horizontal, 24)
+            if remoteDeviceId == nil && vm.sessionId == nil && vm.messages.isEmpty && !vm.isLoadingSession {
+                VStack(alignment: .leading, spacing: 12) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.title2.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text("Start a task")
+                        .font(.title.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Tell the model what you want to do, or attach something in the composer.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        showFileBrowser = true
+                    } label: {
+                        Label("Browse workspace files", systemImage: "folder")
+                            .frame(minHeight: 44)
+                    }
+                }
+                .frame(maxWidth: 480, alignment: .leading)
+                .padding(24)
+                .accessibilityIdentifier("synapse.conversation.start")
             }
         }
         .overlay(alignment: .bottom) {
@@ -140,7 +148,7 @@ extension AIChatView {
                 .padding(.trailing, 4)
                 .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
                 .padding(.horizontal, 12)
-                .padding(.bottom, inputBarHeight + (hasFloatingPreview ? 80 : 12))
+                .padding(.bottom, 12)
                 .animation(.easeInOut(duration: 0.2), value: vm.isNearBottom)
                 .animation(.easeInOut(duration: 0.2), value: vm.isAtFirstTurn)
                 .animation(.easeInOut(duration: 0.2), value: hasFloatingPreview)
@@ -160,7 +168,7 @@ extension AIChatView {
             .padding(.trailing, 4)
             .frame(maxWidth: maxContentWidth ?? .infinity, alignment: .trailing)
             .padding(.horizontal, 12)
-            .padding(.bottom, inputBarHeight + (hasFloatingPreview ? 80 : 12) + 92)
+            .padding(.bottom, 12 + 92)
             .animation(.easeInOut(duration: 0.2), value: hasFloatingPreview)
             .capsuleProtectedFrame("downloadButton")
         }

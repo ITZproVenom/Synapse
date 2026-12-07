@@ -93,23 +93,9 @@ struct ISHTerminalView: View {
             )
         }
         .background(Color.black)
-        .navigationTitle("Minis Shell")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if showCloseButton {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                    }
-                }
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    viewModel.clearScreen()
-                } label: {
-                    Image(systemName: "paintbrush")
-                }
-            }
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            terminalDesk
         }
         .onAppear {
             viewModel.startShell(sessionId: sessionId, initCommand: initCommand)
@@ -185,6 +171,69 @@ struct ISHTerminalView: View {
             MinisLinkPreviewView(url: url, browserPool: nil)
         }
     }
+    /// New terminal chrome; the emulator and keyboard bridge remain mounted.
+    private var terminalDesk: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if showCloseButton {
+                Button { dismiss() } label: {
+                    Label("Workbench", systemImage: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("synapse.terminal.close")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 14) {
+                    terminalIdentity
+                    Spacer(minLength: 4)
+                    terminalActions
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    terminalIdentity
+                    terminalActions
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityIdentifier("synapse.terminal.desk")
+    }
+
+    private var terminalIdentity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Alpine Terminal")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text("Local Linux workspace")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var terminalActions: some View {
+        HStack(spacing: 5) {
+            Menu {
+                Button("Browse files", systemImage: "folder") { showFileBrowser = true }
+                Button("Manage Alpine", systemImage: "externaldrive") { showRootfsManagement = true }
+            } label: {
+                Image(systemName: "folder").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Workspace files and Alpine configuration")
+
+            Button {
+                viewModel.clearScreen()
+            } label: {
+                Image(systemName: "eraser").frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear terminal display")
+        }
+    }
+
 }
 
 // MARK: - View Model

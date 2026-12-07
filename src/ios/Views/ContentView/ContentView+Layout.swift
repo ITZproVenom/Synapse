@@ -15,6 +15,79 @@ private let shareLog = AppLogger(category: "Share")
 private let draftLog = AppLogger(category: "DraftSession")
 
 extension ContentView {
+
+    @ViewBuilder
+    private func synapseRoot(useNavigationLinks: Bool) -> some View {
+        if showsAdvancedConversationManager {
+            sessionList(useNavigationLinks: useNavigationLinks)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showsAdvancedConversationManager = false
+                        } label: {
+                            Label("Organize", systemImage: "chevron.backward")
+                        }
+                        .accessibilityIdentifier("synapse.advanced-manager.back")
+                    }
+                }
+
+        } else if showsConversationManager {
+            SynapseConversationOrganizer(
+                entries: sessions.filter { !Self.isNewSessionId($0.id) }.map {
+                    SynapseConversationOrganizer.Entry(activity: workbenchActivity($0), folderID: $0.folderId)
+                },
+                folders: folders.map { SynapseConversationOrganizer.Folder(id: $0.id, title: $0.name) },
+                onBack: { showsConversationManager = false },
+                onOpen: { openSession($0) },
+                onAction: organizeConversation,
+                onAdvanced: { showsAdvancedConversationManager = true }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+        } else if showsConversationLibrary {
+            SynapseConversationLibrary(
+                activities: sessions.filter { !Self.isNewSessionId($0.id) }.map(workbenchActivity),
+                onBack: { showsConversationLibrary = false },
+                onOpen: { openSession($0) },
+                onManage: { showsConversationManager = true }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+        } else {
+            SynapseWorkbench(
+                activities: Array(sessions.lazy.filter { !Self.isNewSessionId($0.id) }.prefix(4).map(workbenchActivity)),
+                onStart: { openSession(Self.makeNewSessionId()) },
+                onOpen: { openSession($0) },
+                onArchive: { showsConversationLibrary = true },
+                onTerminal: { showTerminal = true },
+                onBrowser: { activeToolSheet = .browser },
+                onSettings: { activeToolSheet = .settings }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func organizeConversation(_ action: SynapseConversationOrganizer.Action, _ id: String) {
+        guard !workbenchLockStore.isVisuallyLocked(id),
+              let session = sessions.first(where: { $0.id == id }) else { return }
+        switch action {
+        case .rename:
+            sessionToEdit = session
+        case .move:
+            folderPickerRequest = FolderPickerRequest(
+                sessionIds: [id], fromMultiSelect: false, anyFiled: session.isFiled
+            )
+        case .export:
+            exportSessions(ids: [id], format: .plainText)
+        }
+    }
+
+    private func workbenchActivity(_ session: ChatSession) -> SynapseWorkbench.Activity {
+        SynapseWorkbench.Activity(
+            id: session.id,
+            title: workbenchLockStore.isVisuallyLocked(session.id) ? nil : (session.title ?? "Conversation"),
+            date: session.updatedAt
+        )
+    }
+
     // MARK: - Split Layout (iPad / wide window)
 
     var splitLayout: some View {
@@ -30,7 +103,7 @@ extension ContentView {
         // in SwiftUI's transaction flush; an A/B test confirmed the font
         // injection is not its cause), so per-column injection is safe here.
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            sessionList(useNavigationLinks: false)
+            synapseRoot(useNavigationLinks: false)
                 .appFontScale()
         } detail: {
             detailView
@@ -42,7 +115,7 @@ extension ContentView {
 
     var stackLayout: some View {
         NavigationStack(path: $navigationPath) {
-            sessionList(useNavigationLinks: true)
+            synapseRoot(useNavigationLinks: true)
                 .navigationDestination(for: String.self) { id in
                     // `.id(id)` mirrors detailView (iPad): navigationDestination
                     // views are identified by stack depth, not path value, so
