@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		51AC01000000000000000001 /* ChatGPTPlan in Frameworks */ = {isa = PBXBuildFile; productRef = 51AC01000000000000000003 /* ChatGPTPlan */; };
 		21FED4B7BB6F6D9476C9992E /* VoiceProvider+System.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88993FC8E3F0199C6638F664 /* VoiceProvider+System.swift */; };
 		241D530017827D7F0EB604DE /* VoiceProviderFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2941B643B8A2F048A2B154E /* VoiceProviderFactory.swift */; };
 		2A4FD49F872431D703328384 /* VoiceOutputPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 424510790AF3FB2452D3CCE3 /* VoiceOutputPlayer.swift */; };
@@ -1484,6 +1485,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				51AC01000000000000000001 /* ChatGPTPlan in Frameworks */,
 				AA9C2BF92F65996900F41633 /* SwiftMath in Frameworks */,
 				AAF00F012F50A00000049557 /* FFmpeg.framework in Frameworks */,
 				RCL000010 /* Rclone.xcframework in Frameworks */,
@@ -2784,6 +2786,7 @@
 			);
 			name = Minis;
 			packageProductDependencies = (
+				51AC01000000000000000003 /* ChatGPTPlan */,
 				E52000021 /* SwiftAnthropic */,
 				E5M000021 /* cmark-gfm */,
 				E5M000022 /* cmark-gfm-extensions */,
@@ -2917,6 +2920,7 @@
 			);
 			mainGroup = E51000030;
 			packageReferences = (
+				51AC01000000000000000002 /* XCLocalSwiftPackageReference ChatGPTPlan */,
 				E52000020 /* XCRemoteSwiftPackageReference "SwiftAnthropic" */,
 				E5M000020 /* XCRemoteSwiftPackageReference "swift-cmark" */,
 				E5X000020 /* XCRemoteSwiftPackageReference "SwiftMath" */,
@@ -4440,7 +4444,19 @@
 		};
 /* End XCRemoteSwiftPackageReference section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		51AC01000000000000000002 /* XCLocalSwiftPackageReference ChatGPTPlan */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../experiments/ChatGPTPlan";
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		51AC01000000000000000003 /* ChatGPTPlan */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 51AC01000000000000000002 /* XCLocalSwiftPackageReference ChatGPTPlan */;
+			productName = ChatGPTPlan;
+		};
 		C42120806C66A2C804F89620 /* RealTimeCutVADLibrary */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = B318C2F47DB3F301A17E49BE /* XCRemoteSwiftPackageReference "RealTimeCutVADLibrary" */;

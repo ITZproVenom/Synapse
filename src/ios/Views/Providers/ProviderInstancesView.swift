@@ -42,6 +42,13 @@ struct ProviderInstancesView: View {
     private var providerList: some View {
         List {
             if panel == .connections {
+                Section("Subscription") {
+                    NavigationLink {
+                        SynapseChatGPTPlanProbe()
+                    } label: {
+                        Label("ChatGPT Plan · Preview", systemImage: "person.crop.circle.badge.checkmark")
+                    }
+                }
                 Section {
                     Button {
                         showAddProvider = true
