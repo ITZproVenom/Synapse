@@ -23,6 +23,8 @@ struct ModelGroupDetailView: View {
     /// `.active` state on iOS 26. Owning the `EditMode` directly
     /// makes both sides agree.
     @State private var editMode: EditMode = .inactive
+    private enum InspectorPanel: Hashable { case members, routing, defaults }
+    @State private var inspectorPanel: InspectorPanel = .members
 
     private var group: ModelGroup? {
         store.group(for: groupId)
@@ -108,257 +110,36 @@ struct ModelGroupDetailView: View {
 
     @ViewBuilder
     private func groupContent(_ group: ModelGroup) -> some View {
-        List {
-            // MARK: Name
-            Section("Name") {
-                HStack {
-                    TextField("Group name", text: $editingName)
-                        .onAppear { editingName = group.name }
-                    if editingName != group.name && !editingName.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Button("Save") {
-                            var updated = group
-                            updated.name = editingName.trimmingCharacters(in: .whitespaces)
-                            store.updateGroup(updated)
-                        }
-                        .font(.caption.weight(.semibold))
-                    }
+        VStack(spacing: 0) {
+            SynapseInspectorHeader(
+                section: "MODEL GROUP",
+                subtitle: group.strategy == .fallback ? "Ordered fallback" : "Load balance",
+                status: String(localized: "\(group.memberEntryIds.count) models"),
+                symbol: "point.topleft.down.to.point.bottomright.curvepath"
+            )
+            Picker("Group inspector section", selection: $inspectorPanel) {
+                Text("Models").tag(InspectorPanel.members)
+                Text("Routing").tag(InspectorPanel.routing)
+                Text("Defaults").tag(InspectorPanel.defaults)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("synapse.group.inspector.panels")
+
+            List {
+                switch inspectorPanel {
+                case .members: memberSettings(group)
+                case .routing: routingSettings(group)
+                case .defaults: defaultSettings(group)
                 }
             }
-
-            // MARK: Strategy
-            Section {
-                Picker("Strategy", selection: Binding(
-                    get: { group.strategy },
-                    set: { newStrategy in
-                        var updated = group
-                        updated.strategy = newStrategy
-                        store.updateGroup(updated)
-                    }
-                )) {
-                    HStack {
-                        settingsIcon("arrow.down.circle", color: .blue)
-                        Text("Fallback")
-                    }
-                    .tag(RoutingStrategy.fallback)
-                    HStack {
-                        settingsIcon("arrow.triangle.branch", color: .orange)
-                        Text("Load Balance")
-                    }
-                    .tag(RoutingStrategy.loadBalance)
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } header: {
-                Text("Routing Strategy")
-            } footer: {
-                if group.strategy == .fallback {
-                    Text("Models are tried in order. If one fails, the next is used.")
-                } else {
-                    Text("Sessions are distributed across models. Each session sticks to its assigned model unless it fails.")
-                }
-            }
-
-            // MARK: Fallback Strategy
-            if group.strategy == .fallback {
-                Section {
-                    Picker("Fallback Strategy", selection: Binding(
-                        get: { group.fallbackStrategy },
-                        set: { newStrategy in
-                            var updated = group
-                            updated.fallbackStrategy = newStrategy
-                            store.updateGroup(updated)
-                        }
-                    )) {
-                        HStack {
-                            settingsIcon("hand.raised.circle", color: .teal)
-                            Text("Default")
-                        }
-                        .tag(FallbackStrategy.limited)
-                        HStack {
-                            settingsIcon("arrow.2.squarepath", color: .mint)
-                            Text("Always")
-                        }
-                        .tag(FallbackStrategy.always)
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("Fallback Strategy")
-                } footer: {
-                    if group.fallbackStrategy == .limited {
-                        Text("Only switch to the next model on provider-level errors such as rate limiting, invalid API key, or provider rejection. Network and server errors are retried on the current model first.")
-                    } else {
-                        Text("Switch to the next model on any error — including network failures and server unavailability — without retrying. All models in the group are tried in order until one succeeds.")
-                    }
-                }
-            }
-
-            // MARK: Members
-            Section {
-                if group.memberEntryIds.isEmpty {
-                    Text("No models in this group")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(group.memberEntryIds, id: \.self) { entryId in
-                        // System engine member ids ("__builtin_system_speech__/…")
-                        // are virtual — they never resolve via store.entry, so
-                        // check them first or they'd render as stale.
-                        if let sysEntry = UnifiedModelPicker.systemEntry(for: entryId) {
-                            systemMemberRow(entry: sysEntry)
-                        } else if let entry = store.entry(for: entryId) {
-                            memberRow(entry: entry, group: group)
-                        } else {
-                            staleMemberRow(entryId: entryId, group: group)
-                        }
-                    }
-                    .onMove { from, to in
-                        moveMember(from: from, to: to, in: group)
-                    }
-                    .onDelete { offsets in
-                        deleteMember(at: offsets, from: group)
-                    }
-                }
-
-                Button {
-                    showAddModels = true
-                } label: {
-                    Label("Add Models", systemImage: "plus.circle")
-                        .font(.subheadline)
-                }
-            } header: {
-                HStack {
-                    Text("Models")
-                    Spacer()
-                    Button(editMode.isEditing ? AppLocalized("Done") : AppLocalized("Edit")) {
-                        withAnimation {
-                            editMode = editMode.isEditing ? .inactive : .active
-                        }
-                    }
-                    .font(.caption)
-                }
-            } footer: {
-                if group.strategy == .fallback {
-                    Text("Drag to reorder. The first model is tried first.")
-                }
-            }
-
-            // MARK: Session Defaults
-            Section {
-                // Thinking
-                Toggle(isOn: Binding(
-                    get: { group.defaultThinkingLevel != nil },
-                    set: { enabled in
-                        var updated = group
-                        updated.defaultThinkingLevel = enabled ? .medium : nil
-                        store.updateGroup(updated)
-                    }
-                )) {
-                    HStack {
-                        Image("ThinkingIcon")
-                            .resizable()
-                            .renderingMode(.template)
-                            .foregroundStyle(.white)
-                            .frame(width: 11, height: 11)
-                            .frame(width: 21, height: 21)
-                            .background(.purple, in: Circle())
-                        Text("Enable Reasoning")
-                    }
-                }
-
-                if group.defaultThinkingLevel != nil {
-                    let maxLevel = groupMaxThinkingLevel(group)
-                    let levels = groupThinkingLevels(group)
-                    Picker("Intensity", selection: Binding(
-                        get: {
-                            // [T-thinking-levels-data-driven] A stored level may
-                            // no longer be offered (the catalog now declares a
-                            // sparse set, or membership changed). A segmented
-                            // picker whose selection matches no tag renders with
-                            // NOTHING highlighted, so snap the displayed value
-                            // onto the nearest offered tier at or below it.
-                            let current = group.defaultThinkingLevel ?? .medium
-                            if levels.contains(current) { return current }
-                            return levels.last(where: { $0 <= current })
-                                ?? levels.first
-                                ?? current
-                        },
-                        set: { level in
-                            var updated = group
-                            updated.defaultThinkingLevel = min(level, maxLevel)
-                            store.updateGroup(updated)
-                        }
-                    )) {
-                        ForEach(levels, id: \.self) { level in
-                            Text(level.displayName).tag(level)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                // Context Limit
-                Toggle(isOn: Binding(
-                    get: { group.contextLimitTokens != nil },
-                    set: { enabled in
-                        var updated = group
-                        if enabled {
-                            // Restore the user's last selection verbatim, defaulting
-                            // to 128K for first-time activation. The slider is fixed
-                            // 7-stop and accepts any value; we no longer cap by group
-                            // member context window because that field is noisy /
-                            // unreliable for image-output and "router"-style models.
-                            updated.contextLimitTokens = updated.lastContextLimitTokens ?? 128_000
-                        } else {
-                            // Remember the current value so the next ON restores it.
-                            if let cur = updated.contextLimitTokens {
-                                updated.lastContextLimitTokens = cur
-                            }
-                            updated.contextLimitTokens = nil
-                        }
-                        store.updateGroup(updated)
-                    }
-                )) {
-                    HStack {
-                        settingsIcon("memorychip", color: .indigo)
-                        Text("Limit Context Window")
-                    }
-                }
-
-                if group.contextLimitTokens != nil {
-                    ContextLimitSlider(
-                        value: Binding(
-                            get: { group.contextLimitTokens },
-                            set: { newVal in
-                                var updated = group
-                                updated.contextLimitTokens = newVal
-                                if let v = newVal {
-                                    updated.lastContextLimitTokens = v
-                                }
-                                store.updateGroup(updated)
-                            }
-                        )
-                    )
-                }
-            } header: {
-                Text("Session Defaults")
-            } footer: {
-                Text("Applied automatically when a new session is bound to this group.")
-            }
-
-            // MARK: Danger Zone
-            Section {
-                Button("Delete Group", role: .destructive) {
-                    showDeleteConfirm = true
-                }
-            }
+            .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.immediately)
+            .environment(\.editMode, $editMode)
         }
-        // [T-ipad-sheet-keyboard-crash] `.immediately`, not `.interactively`:
-        // this page lives inside the Settings sheet, where an interactive
-        // keyboard drag and the sheet's drag-to-dismiss can share one gesture —
-        // the iPadOS 27 abort described at ModelEntryDetailSheet
-        // (ProviderInstanceDetailView.swift).
-        .scrollDismissesKeyboard(.immediately)
-        .environment(\.editMode, $editMode)
+        .onChange(of: inspectorPanel) { _ in editMode = .inactive }
+        .background(Color(uiColor: .systemGroupedBackground))
         .sheet(isPresented: $showAddModels) {
             NavigationStack {
                 UnifiedModelPicker(config: addModelsConfig())
@@ -368,6 +149,258 @@ struct ModelGroupDetailView: View {
             QuotaDetailSheet(instanceId: target.id)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    @ViewBuilder
+    private func memberSettings(_ group: ModelGroup) -> some View {
+        // MARK: Members
+        Section {
+            if group.memberEntryIds.isEmpty {
+                Text("No models in this group")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(group.memberEntryIds, id: \.self) { entryId in
+                    // System engine member ids ("__builtin_system_speech__/…")
+                    // are virtual — they never resolve via store.entry, so
+                    // check them first or they'd render as stale.
+                    if let sysEntry = UnifiedModelPicker.systemEntry(for: entryId) {
+                        systemMemberRow(entry: sysEntry)
+                    } else if let entry = store.entry(for: entryId) {
+                        memberRow(entry: entry, group: group)
+                    } else {
+                        staleMemberRow(entryId: entryId, group: group)
+                    }
+                }
+                .onMove { from, to in
+                    moveMember(from: from, to: to, in: group)
+                }
+                .onDelete { offsets in
+                    deleteMember(at: offsets, from: group)
+                }
+            }
+
+            Button {
+                showAddModels = true
+            } label: {
+                Label("Add Models", systemImage: "plus.circle")
+                    .font(.subheadline)
+            }
+        } header: {
+            HStack {
+                Text("Models")
+                Spacer()
+                Button(editMode.isEditing ? AppLocalized("Done") : AppLocalized("Edit")) {
+                    withAnimation {
+                        editMode = editMode.isEditing ? .inactive : .active
+                    }
+                }
+                .font(.caption)
+            }
+        } footer: {
+            if group.strategy == .fallback {
+                Text("Drag to reorder. The first model is tried first.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func routingSettings(_ group: ModelGroup) -> some View {
+        // MARK: Name
+        Section("Name") {
+            HStack {
+                TextField("Group name", text: $editingName)
+                    .onAppear { editingName = group.name }
+                if editingName != group.name && !editingName.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button("Save") {
+                        var updated = group
+                        updated.name = editingName.trimmingCharacters(in: .whitespaces)
+                        store.updateGroup(updated)
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+            }
+        }
+
+        // MARK: Strategy
+        Section {
+            Picker("Strategy", selection: Binding(
+                get: { group.strategy },
+                set: { newStrategy in
+                    var updated = group
+                    updated.strategy = newStrategy
+                    store.updateGroup(updated)
+                }
+            )) {
+                HStack {
+                    settingsIcon("arrow.down.circle", color: .blue)
+                    Text("Fallback")
+                }
+                .tag(RoutingStrategy.fallback)
+                HStack {
+                    settingsIcon("arrow.triangle.branch", color: .orange)
+                    Text("Load Balance")
+                }
+                .tag(RoutingStrategy.loadBalance)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } header: {
+            Text("Routing Strategy")
+        } footer: {
+            if group.strategy == .fallback {
+                Text("Models are tried in order. If one fails, the next is used.")
+            } else {
+                Text("Sessions are distributed across models. Each session sticks to its assigned model unless it fails.")
+            }
+        }
+
+        // MARK: Fallback Strategy
+        if group.strategy == .fallback {
+            Section {
+                Picker("Fallback Strategy", selection: Binding(
+                    get: { group.fallbackStrategy },
+                    set: { newStrategy in
+                        var updated = group
+                        updated.fallbackStrategy = newStrategy
+                        store.updateGroup(updated)
+                    }
+                )) {
+                    HStack {
+                        settingsIcon("hand.raised.circle", color: .teal)
+                        Text("Default")
+                    }
+                    .tag(FallbackStrategy.limited)
+                    HStack {
+                        settingsIcon("arrow.2.squarepath", color: .mint)
+                        Text("Always")
+                    }
+                    .tag(FallbackStrategy.always)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: {
+                Text("Fallback Strategy")
+            } footer: {
+                if group.fallbackStrategy == .limited {
+                    Text("Only switch to the next model on provider-level errors such as rate limiting, invalid API key, or provider rejection. Network and server errors are retried on the current model first.")
+                } else {
+                    Text("Switch to the next model on any error — including network failures and server unavailability — without retrying. All models in the group are tried in order until one succeeds.")
+                }
+            }
+        }
+
+        // MARK: Danger Zone
+        Section {
+            Button("Delete Group", role: .destructive) {
+                showDeleteConfirm = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func defaultSettings(_ group: ModelGroup) -> some View {
+        // MARK: Session Defaults
+        Section {
+            // Thinking
+            Toggle(isOn: Binding(
+                get: { group.defaultThinkingLevel != nil },
+                set: { enabled in
+                    var updated = group
+                    updated.defaultThinkingLevel = enabled ? .medium : nil
+                    store.updateGroup(updated)
+                }
+            )) {
+                HStack {
+                    Image("ThinkingIcon")
+                        .resizable()
+                        .renderingMode(.template)
+                        .foregroundStyle(.white)
+                        .frame(width: 11, height: 11)
+                        .frame(width: 21, height: 21)
+                        .background(.purple, in: Circle())
+                    Text("Enable Reasoning")
+                }
+            }
+
+            if group.defaultThinkingLevel != nil {
+                let maxLevel = groupMaxThinkingLevel(group)
+                let levels = groupThinkingLevels(group)
+                Picker("Intensity", selection: Binding(
+                    get: {
+                        // [T-thinking-levels-data-driven] A stored level may
+                        // no longer be offered (the catalog now declares a
+                        // sparse set, or membership changed). A segmented
+                        // picker whose selection matches no tag renders with
+                        // NOTHING highlighted, so snap the displayed value
+                        // onto the nearest offered tier at or below it.
+                        let current = group.defaultThinkingLevel ?? .medium
+                        if levels.contains(current) { return current }
+                        return levels.last(where: { $0 <= current })
+                            ?? levels.first
+                            ?? current
+                    },
+                    set: { level in
+                        var updated = group
+                        updated.defaultThinkingLevel = min(level, maxLevel)
+                        store.updateGroup(updated)
+                    }
+                )) {
+                    ForEach(levels, id: \.self) { level in
+                        Text(level.displayName).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            // Context Limit
+            Toggle(isOn: Binding(
+                get: { group.contextLimitTokens != nil },
+                set: { enabled in
+                    var updated = group
+                    if enabled {
+                        // Restore the user's last selection verbatim, defaulting
+                        // to 128K for first-time activation. The slider is fixed
+                        // 7-stop and accepts any value; we no longer cap by group
+                        // member context window because that field is noisy /
+                        // unreliable for image-output and "router"-style models.
+                        updated.contextLimitTokens = updated.lastContextLimitTokens ?? 128_000
+                    } else {
+                        // Remember the current value so the next ON restores it.
+                        if let cur = updated.contextLimitTokens {
+                            updated.lastContextLimitTokens = cur
+                        }
+                        updated.contextLimitTokens = nil
+                    }
+                    store.updateGroup(updated)
+                }
+            )) {
+                HStack {
+                    settingsIcon("memorychip", color: .indigo)
+                    Text("Limit Context Window")
+                }
+            }
+
+            if group.contextLimitTokens != nil {
+                ContextLimitSlider(
+                    value: Binding(
+                        get: { group.contextLimitTokens },
+                        set: { newVal in
+                            var updated = group
+                            updated.contextLimitTokens = newVal
+                            if let v = newVal {
+                                updated.lastContextLimitTokens = v
+                            }
+                            store.updateGroup(updated)
+                        }
+                    )
+                )
+            }
+        } header: {
+            Text("Session Defaults")
+        } footer: {
+            Text("Applied automatically when a new session is bound to this group.")
         }
     }
 
