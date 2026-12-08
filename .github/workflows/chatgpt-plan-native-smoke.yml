@@ -1,0 +1,70 @@
+name: ChatGPT Plan native iOS smoke
+on:
+  push:
+    branches: [ci/chatgpt-plan-native-smoke]
+    paths:
+      - ".github/workflows/chatgpt-plan-native-smoke.yml"
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test protocol fixtures
+        run: swift test --package-path experiments/ChatGPTPlan
+      - name: Compile the exact provider screen for iOS Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          arch="$(uname -m)"
+          case "$arch" in arm64|x86_64) ;; *) exit 64 ;; esac
+          target="$arch-apple-ios17.0-simulator"
+          out="$RUNNER_TEMP/PlanSmoke"
+          app="$out/PlanSmoke.app"
+          mkdir -p "$app"
+          xcrun swiftc -sdk "$sdk" -target "$target" -parse-as-library \
+            -emit-library -static -emit-module -module-name ChatGPTPlan \
+            -emit-module-path "$out/ChatGPTPlan.swiftmodule" -o "$out/libChatGPTPlan.a" \
+            experiments/ChatGPTPlan/Sources/ChatGPTPlan/ChatGPTPlan.swift
+          cat > "$out/SmokeMain.swift" <<'SWIFT'
+          import SwiftUI
+          @main struct PlanSmoke: App {
+              var body: some Scene {
+                  WindowGroup {
+                      NavigationStack { SynapseChatGPTPlanProbe() }
+                  }
+              }
+          }
+          SWIFT
+          xcrun swiftc -sdk "$sdk" -target "$target" -parse-as-library \
+            -I "$out" -L "$out" -lChatGPTPlan \
+            "$out/SmokeMain.swift" src/ios/Views/ContentView/SynapseChatGPTPlanProbe.swift \
+            -o "$app/PlanSmoke"
+          plutil -create xml1 "$app/Info.plist"
+          plutil -insert CFBundleIdentifier -string 'com.synapse.plansmoke' "$app/Info.plist"
+          plutil -insert CFBundleExecutable -string PlanSmoke "$app/Info.plist"
+          plutil -insert CFBundleName -string 'Synapse Plan Smoke' "$app/Info.plist"
+          plutil -insert CFBundlePackageType -string APPL "$app/Info.plist"
+          plutil -insert CFBundleVersion -string 1 "$app/Info.plist"
+          plutil -insert CFBundleShortVersionString -string 1.0 "$app/Info.plist"
+          plutil -insert MinimumOSVersion -string 17.0 "$app/Info.plist"
+          plutil -insert CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "$app/Info.plist"
+          codesign --force --sign - "$app"
+          xcrun vtool -show-build "$app/PlanSmoke"
+      - name: Launch with no credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          udid="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for k, vs in reversed(list(d.items())) if ".iOS-" in k for v in vs if v["name"].startswith("iPhone")))' )"
+          trap 'xcrun simctl shutdown "$udid" || true' EXIT
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$RUNNER_TEMP/PlanSmoke/PlanSmoke.app"
+          xcrun simctl launch "$udid" com.synapse.plansmoke
+          xcrun simctl spawn "$udid" launchctl list | grep -F com.synapse.plansmoke
